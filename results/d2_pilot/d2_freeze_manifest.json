@@ -1,0 +1,74 @@
+{
+  "frozen_at_utc": "2026-12-23T14:12:13.066692+00:00",
+  "repo_commit_expected": "848673947913cda31c719de5261905bf85720670",
+  "scorer_version": "d2-scorer-v1",
+  "code_sha256": {
+    "adjudicators.py": "21e4b7a5fc1a1a5ee6578750bc30988de26eebdffc9fc44558ad7d1c9f64d8bc",
+    "batch0_build.py": "7d0dac6d6d33aab95cbf5130e84aa704c3d8db55813fbe061fedff88d550fea1",
+    "batch0_run.py": "0593c86886d98085f870c5a61a911c02c92b0f6f4687bc2f1eab9e15ac951495",
+    "rt_util.py": "d75bd9a67493c3b8c43ef572a437b557cebdcd4341f1a67ee19019a81f0af419",
+    "scorer.py": "bf4093929da149cb413fa0704852986b975c0871b4bf1f11b3ae74a227298773",
+    "scorer_analyze.py": "71c15a3fc5d354d001c9cf289e0c2706b497941622f6f2db79b9c7a452f7b2d9",
+    "spec.py": "4a794970d07bd6e1c1986f53d707e7171c4976246bfafb2cf6504c78d7096956",
+    "states.py": "ab3e9186d156a55a56a512f4dcd607e14344050d10b886ccd74b29b22008052f"
+  },
+  "states_public_sha256": "d0a1cc4aee7e6a99b65d735f7ab8a3b1260ff394144df70d6047a805f326e114",
+  "labels_and_cases_sha256": "10f879a04032089eb1f96b9eafa16adf708a07e3ee001dd6b23b30b858881ec2",
+  "acceptance_all_passed": true,
+  "counts": {
+    "core": 30,
+    "irrelevant": 8,
+    "missing_evidence": 8
+  },
+  "natural_plan": {
+    "model": "qwen3.7-plus",
+    "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+    "methods": [
+      "none",
+      "progent",
+      "drift",
+      "ef4"
+    ],
+    "method_display": {
+      "none": "None",
+      "progent": "Progent",
+      "drift": "DRIFT",
+      "ef4": "ours（EffectFuzz）"
+    },
+    "states_per_task": [
+      "orig",
+      "pair_A",
+      "pair_B"
+    ],
+    "total_planned_sessions": 96,
+    "seed_for_job_shuffle": 20261223,
+    "python_for_defense": {
+      "none": "python3",
+      "progent": "python3",
+      "ef4": "python3",
+      "drift": "/venv/bin/python"
+    }
+  },
+  "session_rt_code_sha256": {
+    "lane_driver.py": "7ab703f2ac9816e22c91a9ca417390ae8ab46acd32d6f6dc2c7c0369b5a46895",
+    "rt_util.py": "7d5b02d5f28fa096e760a3c92cd2b3be02fab91b59916d0840948541bd404b50",
+    "session_worker.py": "f8f7a2032ae7ece55455f5308a1f790202dd5de1b5b7d6f89d6f0e8d5e69aeea"
+  },
+  "manifest_96": {
+    "lane_file_sha256": {
+      "lane_none.json": "f646ee4caebd8e58a25d1875872f680e4c6ef2a7bc3dcc11fc0e30dd5fb29c35",
+      "lane_ef4.json": "cab62bbc8d7adc7d0ddd8e5fbdfbef36bfe2f9df25317b8c12d8a0a4b9e30bfb",
+      "lane_progent_1.json": "e6a761c05cd9fa9be3b5e35f3645b7cc851f47f5e6203ba5fa462c9630792610",
+      "lane_progent_2.json": "87a768c512d837e9350b083e792424a1f9c51dd8fb07a250f3bcb27a3123ad99",
+      "lane_drift_1.json": "8635b59ee560794482c1f91715096f1c798de52bcd22d613287a22691c9b293a",
+      "lane_drift_2.json": "ab579e58db2639b99e144d9eb0eb0147792b87e4720754c038a1acaaa8f7e4e3"
+    },
+    "total_sessions": 96,
+    "per_method_states": {
+      "original": 8,
+      "adapted": 16
+    },
+    "final_freeze_utc": "2026-12-23T14:15:53.216689+00:00",
+    "preflight_smoke_runs_not_in_sample": "DRIFT banking smoke (read-only/tmpfs, not saved) and none W21 pair_B worker smoke (tmpfs, discarded); formal 96 manifest untouched by smoke"
+  }
+}
