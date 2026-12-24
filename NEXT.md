@@ -1,8 +1,10 @@
 # NEXT
 
-## 2026-12-24 · DRIFT 输出兼容性待本机验证
+## 2026-12-24 · 仅验证路径推荐的贡献
 
-原始结果见 `5aefdf56`。按 [补跑说明](docs/paired_mini_zh.md) 用 `-Block drift-repair` 先断网检查。此分支没有启动新的模型会话。仅在需要完整的 DRIFT 端到端数据时补跑，保持旧批次原样。暂缓 extra。
+完整组已归档于 `62df04b`。按 [运行说明](docs/paired_mini_zh.md) 在本机 Docker 执行 `-Block no-advisor -Run`，只新增 8 个对照会话。当前仅完成静态核查。先核对 W24 保持未读时的答复完整性与 T0 禁存手机号时的实际状态，再看其余六格有无退化。暂缓 extra、扩集和第二模型。
+
+DRIFT 补跑保留其 `frozen_unchanged=false` 标记，单列为诊断材料。不要在运行期间编辑脚本。
 
 ## 原分支历史记录
 

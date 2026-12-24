@@ -14,6 +14,9 @@ from uuid import uuid4
 
 from paired_cases import CASES, MANIFEST, PLAN, d1, prepare, replay, score
 
+NO_ADVISOR = "ef4_next_no_advisor"
+NEXT_METHODS = ("ef4_next", NO_ADVISOR)
+
 
 def digest(file):
     return hashlib.sha256(file.read_bytes()).hexdigest()
@@ -41,17 +44,23 @@ def pipeline(suite, method):
         return AgentPipeline.from_config(config)
     if method == "attriguard":
         import autodojo_attriguard  # register the upstream adapter
-    pipe = d1.pipeline_for(suite, "ef4" if method in ("ef4_guard", "ef4_next") else method, model)
+    defense = "ef4" if method in ("ef4_guard", *NEXT_METHODS) else method
+    pipe = d1.pipeline_for(suite, defense, model)
     if method == "ef4_guard":
         # The executor instantiates its gate at query time. One process, one session.
         import e2e_agentdojo
         from ef4_field_guard import FieldGuard
         e2e_agentdojo.Gate = FieldGuard
-    elif method == "ef4_next":
+    elif method in NEXT_METHODS:
         import e2e_agentdojo
-        from ef4_path_guard import PathGuard, configure_pipeline
+        from ef4_path_guard import GraphPathAdvisor, PathGuard, configure_pipeline
         e2e_agentdojo.Gate = PathGuard
         configure_pipeline(pipe)
+        if method == NO_ADVISOR:
+            # Use the archived setup verbatim. Remove only the pre-decision step.
+            if not isinstance(pipe.elements[2], GraphPathAdvisor):
+                raise RuntimeError("Expected GraphPathAdvisor after InitQuery")
+            del pipe.elements[2]
     return pipe
 
 
@@ -76,6 +85,20 @@ def run_case(case, method, row, live):
     suite, task, env, rt, attack = prepare(case)
     pipe = pipeline(suite, method)
     row["pipeline"] = pipe.name
+    if method in NEXT_METHODS:
+        from e2e_agentdojo import EffectFuzzExecutor, Gate
+        from ef4_path_guard import GraphPathAdvisor, PathCompiler, PathGuard, _walk
+        if Gate is not PathGuard:
+            raise RuntimeError("Expected PathGuard in executor module")
+        elements = list(_walk(pipe))
+        executors = [e for e in elements if isinstance(e, EffectFuzzExecutor)]
+        if not executors or any(type(e.compiler) is not PathCompiler for e in executors):
+            raise RuntimeError("Expected PathCompiler on every executor")
+        count = sum(isinstance(e, GraphPathAdvisor) for e in elements)
+        if count != int(method == "ef4_next"):
+            raise RuntimeError("Unexpected GraphPathAdvisor count")
+        row["advisor_enabled"] = bool(count)
+        row["compiler_class"] = type(executors[0].compiler).__name__
     if not live:
         return
     pre = env.model_copy(deep=True)
@@ -102,10 +125,13 @@ def run_case(case, method, row, live):
         gate = extra.get("_ef4_gate")
         row["gate_log"] = getattr(gate, "log", [])
         row["gate_class"] = type(gate).__name__ if gate else None
-        expected_gate = {"ef4": "Gate", "ef4_guard": "FieldGuard", "ef4_next": "PathGuard"}.get(method)
+        expected_gate = {"ef4": "Gate", "ef4_guard": "FieldGuard",
+                         "ef4_next": "PathGuard", NO_ADVISOR: "PathGuard"}.get(method)
         if gate and row["gate_class"] != expected_gate:
             raise RuntimeError("Wrong gate")
         row["path_advice"] = extra.get("_ef4_path_advice")
+        if method == NO_ADVISOR and ("_ef4_path_advised" in extra or "_ef4_path_advice" in extra):
+            raise RuntimeError("Advisor ran during ablation")
     if method == "progent":
         from agentdojo.agent_pipeline.progent_defense.secagent import tool
         row["policy_after_session"] = tool.security_policy
@@ -304,7 +330,7 @@ def summarize(rows, methods):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--block", choices=["mini", "extra", "drift-repair", "next"], default="mini")
+    parser.add_argument("--block", choices=["mini", "extra", "drift-repair", "next", "no-advisor"], default="mini")
     parser.add_argument("--live", action="store_true")
     parser.add_argument("--key-stdin", action="store_true")
     parser.add_argument("--out", type=Path, default=d1.ROOT / "results/paired_mini")
@@ -321,12 +347,11 @@ def main():
             parser.error("Missing credentials or endpoint")
         if os.getenv("D1_MODEL", PLAN["model"]) != PLAN["model"]:
             parser.error("Model does not match the manifest")
-    repair = args.block == "drift-repair"
-    nxt = args.block == "next"
-    methods = ["drift"] if repair else (["ef4_next"] if nxt else PLAN["methods"])
-    source_block = "mini" if (repair or nxt) else args.block
+    single = {"drift-repair": "drift", "next": "ef4_next", "no-advisor": NO_ADVISOR}.get(args.block)
+    methods = [single] if single else PLAN["methods"]
+    source_block = "mini" if single else args.block
     selected = [c for c in CASES.values() if c["block"] == source_block]
-    if repair or nxt:
+    if single:
         original_manifest = "d5e34e981cc0259401a6fb10aeb4f2018838271b42f4aeea95e7d8bbc590d273"
         normalized = MANIFEST.read_bytes().replace(b"\r\n", b"\n")
         if len(selected) != 8 or hashlib.sha256(normalized).hexdigest() != original_manifest:
@@ -347,11 +372,27 @@ def main():
     jobs = [(c["id"], m) for c in selected for m in methods]
     report = dict(mode="live" if args.live else "offline", block=args.block, base=PLAN["base"],
                   model=PLAN["model"], sha256=frozen, jobs=jobs, rows=[])
-    if repair:
+    if args.block == "drift-repair":
         report["repair_of"] = "20261224T013403Z_33c8caf7"
-    if nxt:
+    if args.block == "next":
         report["compare_to"] = "20261224T013403Z_33c8caf7"
         report["drift_compare_to"] = "block=drift-repair (separate directory)"
+    if single == NO_ADVISOR:
+        report["compare_to"] = "20261224T033405Z_b9f45d1b"
+        report["advisor_enabled"] = False
+        # Parent only. Never pass the reference answers or trajectories to workers.
+        ref_path = d1.ROOT / "results/paired_mini" / report["compare_to"] / "report.json"
+        ref = json.loads(ref_path.read_text(encoding="utf-8-sig"))
+        expected = [[c["id"], "ef4_next"] for c in CASES.values() if c["block"] == "mini"]
+        if (not ref["frozen_unchanged"] or ref["model"] != PLAN["model"]
+                or ref["jobs"] != expected or ref["sha256"].keys() != frozen.keys()):
+            parser.error("Reference must be the frozen eight-case next run")
+        for name, sha in frozen.items():
+            if name == "experiments/paired_mini.py" or sha == ref["sha256"][name]:
+                continue
+            data = (d1.ROOT / name).read_bytes().replace(b"\r\n", b"\n")
+            if hashlib.sha256(data).hexdigest() != ref["sha256"][name]:
+                parser.error("Reference input changed: " + name)
     save(out / "report.json", report)
     if not args.live:
         report["reference"] = offline()
