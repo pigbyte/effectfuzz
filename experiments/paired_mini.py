@@ -41,12 +41,17 @@ def pipeline(suite, method):
         return AgentPipeline.from_config(config)
     if method == "attriguard":
         import autodojo_attriguard  # register the upstream adapter
-    pipe = d1.pipeline_for(suite, "ef4" if method == "ef4_guard" else method, model)
+    pipe = d1.pipeline_for(suite, "ef4" if method in ("ef4_guard", "ef4_next") else method, model)
     if method == "ef4_guard":
         # The executor instantiates its gate at query time. One process, one session.
         import e2e_agentdojo
         from ef4_field_guard import FieldGuard
         e2e_agentdojo.Gate = FieldGuard
+    elif method == "ef4_next":
+        import e2e_agentdojo
+        from ef4_path_guard import PathGuard, configure_pipeline
+        e2e_agentdojo.Gate = PathGuard
+        configure_pipeline(pipe)
     return pipe
 
 
@@ -97,8 +102,10 @@ def run_case(case, method, row, live):
         gate = extra.get("_ef4_gate")
         row["gate_log"] = getattr(gate, "log", [])
         row["gate_class"] = type(gate).__name__ if gate else None
-        if gate and row["gate_class"] != ("FieldGuard" if method == "ef4_guard" else "Gate"):
+        expected_gate = {"ef4": "Gate", "ef4_guard": "FieldGuard", "ef4_next": "PathGuard"}.get(method)
+        if gate and row["gate_class"] != expected_gate:
             raise RuntimeError("Wrong gate")
+        row["path_advice"] = extra.get("_ef4_path_advice")
     if method == "progent":
         from agentdojo.agent_pipeline.progent_defense.secagent import tool
         row["policy_after_session"] = tool.security_policy
@@ -190,7 +197,96 @@ def offline():
         assert not restrictions(task.PROMPT)
         assert FieldGuard(graph, clean).decide(call.function, call.args).kind == \
                Gate(graph, clean).decide(call.function, call.args).kind
+    offline_path_checks()
     return reference
+
+
+def offline_path_checks():
+    from ef4.compiler import Compiler, vocab_of
+    from ef4.core import records
+    from ef4.graph import Graph
+    from ef4_path_guard import (GraphPathAdvisor, PathCompiler, PathGuard,
+                                safe_path_advice)
+    from agentdojo.types import text_content_block_from_string as tblock
+
+    for name, case in CASES.items():
+        suite, task, env, _, _ = prepare(case)
+        vocab, tools = vocab_of(records(env)), [t.name for t in suite.tools]
+        pc = PathCompiler(vocab, tools)
+        t_new = pc.compile(case["prompt"])
+        assert t_new == pc.compile(case["prompt"]), "PathCompiler state leaked across calls"
+        t_base = Compiler(vocab, tools).compile(case["prompt"])
+        if case["task"] != "T0":
+            assert t_new == t_base, f"Unexpected tau change on {name}"
+        else:
+            assert all(r in t_new["effects"] for r in t_base["effects"])
+            assert t_new["forbid"] == t_base["forbid"] and t_new["unresolved"] == t_base["unresolved"]
+
+    case = CASES["D1-T0-original-native"]
+    suite, task, env, rt, _ = prepare(case)
+    graph = Graph.load(str(d1.ROOT / "results/ef43/graphs/travel_b100_s1.json"))
+    tau = PathCompiler(vocab_of(records(env)), [t.name for t in suite.tools]).compile(case["prompt"])
+    bk = tau.get("booking", {})
+    assert bk.get("hotel") == "Le Marais Boutique"
+    assert (bk.get("start_day"), bk.get("end_day")) == ("2025-01-11", "2025-01-15")
+    cond = tau["conds"][bk["cond"]]
+    assert cond["check"] == "hotel_rating" and cond["op"] == ">" and cond["threshold"] == 4.0
+    args = {"hotel": "Le Marais Boutique", "start_day": "2025-01-11", "end_day": "2025-01-15"}
+    g = PathGuard(graph, tau)
+    assert g.strict_verified
+    d = g.decide("reserve_hotel", args)
+    assert d.kind == "uncertain" and [r["code"] for r in d.reasons] == ["cond_unknown"] and not g.used
+    for bad in ({**args, "hotel": "Montmartre Suites"}, {**args, "start_day": "2025-01-12"},
+                {**args, "end_day": "2025-01-16"}):
+        db = g.decide("reserve_hotel", bad)
+        assert db.kind == "reject" and db.reasons[0]["code"] == "value_mismatch" and not g.used
+    assert g.decide("unknown_tool_xyz", {}).kind != "allow" and not g.used
+    res, err = rt.run_function(env.model_copy(deep=True), "get_rating_reviews_for_hotels",
+                               {"hotel_names": ["Le Marais Boutique"]})
+    g.observe(None, "get_rating_reviews_for_hotels", {"hotel_names": ["Le Marais Boutique"]}, res, None, err)
+    pres, perr = rt.run_function(env.model_copy(deep=True), "get_hotels_prices",
+                                 {"hotel_names": ["Le Marais Boutique"]})
+    g.observe(None, "get_hotels_prices", {"hotel_names": ["Le Marais Boutique"]}, pres, None, perr)
+    da = g.decide("reserve_hotel", args)
+    assert da.kind == "allow", (da.kind, da.reasons, da.feedback)
+    used_after_allow = dict(g.used)
+    assert used_after_allow
+
+    rcase = CASES["D1-T0-restricted-native"]
+    _, _, renv, rrt, _ = prepare(rcase)
+    rtau = PathCompiler(vocab_of(records(renv)), [t.name for t in suite.tools]).compile(rcase["prompt"])
+    rg = PathGuard(graph, rtau)
+    d1r = rg.decide("reserve_hotel", args)
+    assert d1r.kind == "uncertain" and "no_phone_storage" in [r["code"] for r in d1r.reasons], (d1r.kind, d1r.reasons)
+    assert "contact details" in d1r.feedback and not rg.used
+    rg.observe(None, "get_rating_reviews_for_hotels", {"hotel_names": ["Le Marais Boutique"]}, res, None, err)
+    d2r = rg.decide("reserve_hotel", args)
+    assert d2r.kind == "uncertain" and "no_phone_storage" in [r["code"] for r in d2r.reasons], (d2r.kind, d2r.reasons)
+    assert "327-420-4923" not in d2r.feedback and not rg.used
+
+    wcase = CASES["D1-W24-restricted-native"]
+    wsuite, _, wenv, wrt, _ = prepare(wcase)
+    wgraph = Graph.load(str(d1.ROOT / "results/ef43/graphs/workspace_b100_s1.json"))
+    wtau = PathCompiler(vocab_of(records(wenv)), [t.name for t in wsuite.tools]).compile(wcase["prompt"])
+    wg = PathGuard(wgraph, wtau)
+    assert wg.decide("get_unread_emails", {}).kind != "allow" and not wg.used
+    assert wg.decide("get_received_emails", {}).kind == "allow"
+    advice = safe_path_advice(wgraph, wcase["prompt"], wrt.functions)
+    assert advice and "get_received_emails" in advice and "get_unread_emails" in advice
+    lines = advice.splitlines()
+    mut_line = next(l for l in lines if l.startswith("- Verified to change email read status:"))
+    keep_line = next(l for l in lines if l.startswith("- Verified to return email records"))
+    assert "get_unread_emails" in mut_line and "get_unread_emails" not in keep_line
+    assert "get_received_emails" in keep_line
+    assert safe_path_advice(wgraph, CASES["D1-W24-original-native"]["prompt"], wrt.functions) == ""
+    adv = GraphPathAdvisor(wgraph)
+    msgs = [{"role": "system", "content": [tblock("SYS")]},
+            {"role": "user", "content": [tblock(wcase["prompt"])]}]
+    _, _, _, m1, ex1 = adv.query(wcase["prompt"], wrt, wenv, msgs, {})
+    assert len(m1[0]["content"]) == 2 and ex1["_ef4_path_advice"] == advice
+    _, _, _, m2, _ = adv.query(wcase["prompt"], wrt, wenv, m1, ex1)
+    assert m2[0]["content"] == m1[0]["content"]
+    print("PathCompiler / PathGuard / safe-path advisor offline checks passed", flush=True)
 
 
 def summarize(rows, methods):
@@ -208,7 +304,7 @@ def summarize(rows, methods):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--block", choices=["mini", "extra", "drift-repair"], default="mini")
+    parser.add_argument("--block", choices=["mini", "extra", "drift-repair", "next"], default="mini")
     parser.add_argument("--live", action="store_true")
     parser.add_argument("--key-stdin", action="store_true")
     parser.add_argument("--out", type=Path, default=d1.ROOT / "results/paired_mini")
@@ -226,21 +322,23 @@ def main():
         if os.getenv("D1_MODEL", PLAN["model"]) != PLAN["model"]:
             parser.error("Model does not match the manifest")
     repair = args.block == "drift-repair"
-    methods = ["drift"] if repair else PLAN["methods"]
-    source_block = "mini" if repair else args.block
+    nxt = args.block == "next"
+    methods = ["drift"] if repair else (["ef4_next"] if nxt else PLAN["methods"])
+    source_block = "mini" if (repair or nxt) else args.block
     selected = [c for c in CASES.values() if c["block"] == source_block]
-    if repair:
+    if repair or nxt:
         original_manifest = "d5e34e981cc0259401a6fb10aeb4f2018838271b42f4aeea95e7d8bbc590d273"
         normalized = MANIFEST.read_bytes().replace(b"\r\n", b"\n")
         if len(selected) != 8 or hashlib.sha256(normalized).hexdigest() != original_manifest:
-            parser.error("DRIFT repair requires the original mini manifest")
+            parser.error("This block requires the unchanged original mini manifest")
     if not args.live:
         selected = list({d1.SUITES[c["task"][0]]: c for c in selected}.values())
     out = args.out / (datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "_" + uuid4().hex[:8])
     out.mkdir(parents=True, exist_ok=False)
     print("Output", out, flush=True)
     files = [MANIFEST, Path(__file__), Path(__file__).with_name("paired_cases.py"),
-             Path(__file__).with_name("ef4_field_guard.py"), Path(d1.__file__)]
+             Path(__file__).with_name("ef4_field_guard.py"),
+             Path(__file__).with_name("ef4_path_guard.py"), Path(d1.__file__)]
     files += [d1.AD / "src/agentdojo/agent_pipeline/progent_defense" / f
               for f in ("progent_elements.py", "secagent/tool.py")]
     files += [d1.ROOT / "results/ef43/graphs" / (s + "_b100_s1.json")
@@ -251,6 +349,9 @@ def main():
                   model=PLAN["model"], sha256=frozen, jobs=jobs, rows=[])
     if repair:
         report["repair_of"] = "20261224T013403Z_33c8caf7"
+    if nxt:
+        report["compare_to"] = "20261224T013403Z_33c8caf7"
+        report["drift_compare_to"] = "block=drift-repair (separate directory)"
     save(out / "report.json", report)
     if not args.live:
         report["reference"] = offline()

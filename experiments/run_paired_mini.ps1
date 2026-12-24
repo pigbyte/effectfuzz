@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet("mini", "extra", "drift-repair")][string]$Block = "mini",
+    [ValidateSet("mini", "extra", "drift-repair", "next")][string]$Block = "mini",
     [switch]$Run
 )
 $ErrorActionPreference = "Stop"
