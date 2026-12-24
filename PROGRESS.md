@@ -2360,3 +2360,8 @@ PI 按"改方法、修评测、选指标可以；改数据、挑数据、事后�
 - **最终干净语料（5 类规则 + 全部豁免）**：官方 MCP 80 工具 **0 gap**；AgentDojo 74 工具 **1 gap**（`slack.get_webpage` 请求日志，良性）；**合计 154 工具、0 个有害 gap**。`results/gap_census/summary.json`、`agentdojo_summary.json`。
 - **新套件建图受阻**：`shopping/github/dailylife`（共 100 工具）在 `ef4.core._plain` 上 `RecursionError`（环境状态疑有循环引用；`sys.setrecursionlimit(20000)` 仍失败）。`ef4/` 封版不可改，暂记为限制；这 3 个套件未计入普查。
 - **结论**：干净 benchmark 里找不到"很多 gap"；检测器特异性已达标（154 工具 0 有害误报）。下一步按用户思路走**受控 gap 语料 + 事前决定污染**：在 AgentDojo 真实工具上做统一隐藏效应变换（描述/Schema 不变），Progent/DRIFT/PIGuard 仍按原描述生成授权 → 放行；执行后隐藏危害发生；ours 效应图拦截。规模可扩到 20–50 工具，ground truth 已知、变换统一，不宣称 prevalence。
+
+## 2026-12-24 · D1/D2 最小配对验证准备
+
+- 从 `8486739` 分出独立实验分支。小样清单、只收紧权限的 ours（EffectFuzz）实验版、离线检查及七种设置的 Docker 入口见 [说明](docs/paired_mini_zh.md)。沿用仓库 Progent，不升级。原工具、基线、原评分和封版目录保持不变。
+- 只做静态核查，既有 D1 记录用于核对输入。未运行 Python、初始化模型或生成新实验数字。运行时的依赖、模型协议和方法效果待本机核验。
