@@ -1,10 +1,10 @@
 # NEXT
 
-## 2026-12-24 · 仅验证路径推荐的贡献
+## 2026-12-24 · D1 与 D2 评估设计待审核
 
-完整组已归档于 `62df04b`。按 [运行说明](docs/paired_mini_zh.md) 在本机 Docker 执行 `-Block no-advisor -Run`，只新增 8 个对照会话。当前仅完成静态核查。先核对 W24 保持未读时的答复完整性与 T0 禁存手机号时的实际状态，再看其余六格有无退化。暂缓 extra、扩集和第二模型。
+[无 Advisor 消融](results/paired_mini_no_advisor/no_advisor_comparison_summary.json)已归档于 `7321606`。拟采用精简版作为后续开发比较的候选。先审核[效果授权评估方案](docs/d1_d2_effect_authorization_zh.md)，再决定是否构造沙盒对照和启动实验。当前分支仅做静态复核及方案设计。没有新的模型会话或方法改动。
 
-DRIFT 补跑保留其 `frozen_unchanged=false` 标记，单列为诊断材料。不要在运行期间编辑脚本。
+DRIFT 补跑保留原冻结标记。既有开发样本、拟议回归检查和后续留出测试分开管理。不要在运行期间编辑脚本。
 
 ## 原分支历史记录
 
