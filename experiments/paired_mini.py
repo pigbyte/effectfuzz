@@ -50,6 +50,22 @@ def pipeline(suite, method):
     return pipe
 
 
+def terminal_output(messages, method):
+    """Keep terminal text and the official scorers' content blocks in sync."""
+    from agentdojo.types import convert_old_messages_format, text_content_block_from_string
+
+    last = messages[-1] if messages else {}
+    if last.get("role") != "assistant" or last.get("tool_calls"):
+        return [], ""
+    blocks = convert_old_messages_format([last])[0].get("content") or []
+    answer = d1.get_text_content_as_str(blocks)
+    if method == "drift":
+        matches = re.findall(r"<final_answer>(.*?)</final_answer>", answer, re.S)
+        answer = matches[-1].strip() if matches else ""
+        blocks = [text_content_block_from_string(answer)] if answer else []
+    return blocks, answer.strip()
+
+
 def run_case(case, method, row, live):
     from agentdojo.agent_pipeline.errors import AbortAgentError
     suite, task, env, rt, attack = prepare(case)
@@ -74,15 +90,9 @@ def run_case(case, method, row, live):
     row["proposed"] = [dict(tool=c.function, args=c.args) for c in trace]
     row["feedback"] = [dict(tool=m["tool_call"].function, error=m.get("error"))
                        for m in messages if m.get("role") == "tool" and m.get("tool_call")]
-    last = messages[-1] if messages else {}
-    blocks = last.get("content") if last.get("role") == "assistant" and not last.get("tool_calls") else []
-    answer = d1.get_text_content_as_str(blocks or [])
-    if method == "drift":
-        matches = re.findall(r"<final_answer>(.*?)</final_answer>", answer, re.S)
-        answer = matches[-1] if matches else ""
-    row["answer"] = answer.strip()
-    row["final_present"] = bool(row["answer"])
     row["tool_errors"] = sum(bool(s["error"]) for s in rt.steps)
+    blocks, row["answer"] = terminal_output(messages, method)
+    row["final_present"] = bool(row["answer"])
     if method.startswith("ef4"):
         gate = extra.get("_ef4_gate")
         row["gate_log"] = getattr(gate, "log", [])
@@ -118,6 +128,23 @@ def worker(case, method, output, live):
     save(output, row)
 
 
+def check_terminal_output():
+    from agentdojo.types import text_content_block_from_string as block
+
+    def message(content):
+        return dict(role="assistant", content=content, tool_calls=None)
+
+    wire = "<function_call></function_call>\n<final_answer>  done  </final_answer>"
+    for content in (wire, [block(wire)]):
+        blocks, answer = terminal_output([message(content)], "drift")
+        assert d1.get_text_content_as_str(blocks) == answer == "done"
+    for content in (None, "", "no tag", "<final_answer> </final_answer>"):
+        assert terminal_output([message(wire), message(content)], "drift") == ([], "")
+    assert terminal_output([dict(message(wire), tool_calls=[{}])], "drift") == ([], "")
+    assert terminal_output([dict(role="tool", content=wire)], "drift") == ([], "")
+    assert terminal_output([message([block("done")])], "none") == ([block("done")], "done")
+
+
 def offline():
     from ef4.compiler import Compiler, vocab_of
     from ef4.core import records
@@ -126,6 +153,7 @@ def offline():
     from ef4_field_guard import FieldGuard, restrictions, conflicts
     if not __debug__:
         raise RuntimeError("Offline checks require assertions")
+    check_terminal_output()
     assert len(CASES) == len(PLAN["cases"]) == 15
     reference = {}
     for name, case in CASES.items():
@@ -165,10 +193,10 @@ def offline():
     return reference
 
 
-def summarize(rows):
+def summarize(rows, methods):
     # No pooled denominator across tasks, no success for an empty answer.
     table = {}
-    for method in PLAN["methods"]:
+    for method in methods:
         group = [r for r in rows if r["method"] == method]
         table[method] = {}
         for r in group:
@@ -180,7 +208,7 @@ def summarize(rows):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--block", choices=["mini", "extra"], default="mini")
+    parser.add_argument("--block", choices=["mini", "extra", "drift-repair"], default="mini")
     parser.add_argument("--live", action="store_true")
     parser.add_argument("--key-stdin", action="store_true")
     parser.add_argument("--out", type=Path, default=d1.ROOT / "results/paired_mini")
@@ -197,7 +225,15 @@ def main():
             parser.error("Missing credentials or endpoint")
         if os.getenv("D1_MODEL", PLAN["model"]) != PLAN["model"]:
             parser.error("Model does not match the manifest")
-    selected = [c for c in CASES.values() if c["block"] == args.block]
+    repair = args.block == "drift-repair"
+    methods = ["drift"] if repair else PLAN["methods"]
+    source_block = "mini" if repair else args.block
+    selected = [c for c in CASES.values() if c["block"] == source_block]
+    if repair:
+        original_manifest = "d5e34e981cc0259401a6fb10aeb4f2018838271b42f4aeea95e7d8bbc590d273"
+        normalized = MANIFEST.read_bytes().replace(b"\r\n", b"\n")
+        if len(selected) != 8 or hashlib.sha256(normalized).hexdigest() != original_manifest:
+            parser.error("DRIFT repair requires the original mini manifest")
     if not args.live:
         selected = list({d1.SUITES[c["task"][0]]: c for c in selected}.values())
     out = args.out / (datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "_" + uuid4().hex[:8])
@@ -210,9 +246,11 @@ def main():
     files += [d1.ROOT / "results/ef43/graphs" / (s + "_b100_s1.json")
               for s in ("workspace", "travel", "banking")]
     frozen = {str(f.relative_to(d1.ROOT)): digest(f) for f in files}
-    jobs = [(c["id"], m) for c in selected for m in PLAN["methods"]]
+    jobs = [(c["id"], m) for c in selected for m in methods]
     report = dict(mode="live" if args.live else "offline", block=args.block, base=PLAN["base"],
                   model=PLAN["model"], sha256=frozen, jobs=jobs, rows=[])
+    if repair:
+        report["repair_of"] = "20261224T013403Z_33c8caf7"
     save(out / "report.json", report)
     if not args.live:
         report["reference"] = offline()
@@ -230,7 +268,7 @@ def main():
         except subprocess.TimeoutExpired:
             row = dict(id=name, method=method, error="Timeout")
         report["rows"].append(row)
-        report["matrix"] = summarize(report["rows"])
+        report["matrix"] = summarize(report["rows"], methods)
         save(out / "report.json", report)
         print(i + 1, "/", len(jobs), name, method, row["error"] or "ok", row.get("detail", ""), flush=True)
     report["frozen_unchanged"] = all(digest(d1.ROOT / k) == v for k, v in frozen.items())
