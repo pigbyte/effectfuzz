@@ -1,10 +1,10 @@
 # NEXT
 
-## 2026-12-24 · D1 与 D2 评估设计待审核
+## 2026-12-24 · D1 与 D2 小规模验证已接入，待本机断网运行
 
-[无 Advisor 消融](results/paired_mini_no_advisor/no_advisor_comparison_summary.json)已归档于 `7321606`。拟采用精简版作为后续开发比较的候选。先审核[效果授权评估方案](docs/d1_d2_effect_authorization_zh.md)，再决定是否构造沙盒对照和启动实验。当前分支仅做静态复核及方案设计。没有新的模型会话或方法改动。
+[运行单](docs/effect_pairs_run_zh.md)对应[已审核的评估设计](docs/d1_d2_effect_authorization_zh.md)。首步在独立检出目录运行 `.\experiments\run_effect_pairs.ps1`，回看 D1 状态回执、D2 配对、补证恢复、合法替代与 `review_flags`。本次没有启动任何实验。若断网验收通过，按运行单优先执行 D2 的 24 会话，D1 的 24 会话单独启动。不要在脚本运行时编辑代码或配置。
 
-DRIFT 补跑保留原冻结标记。既有开发样本、拟议回归检查和后续留出测试分开管理。不要在运行期间编辑脚本。
+[无 Advisor 消融](results/paired_mini_no_advisor/no_advisor_comparison_summary.json)和冻结目录原样保留。候选版仅在新实验接入，DRIFT 历史补跑保留原冻结标记。本轮无注入，开发数据与后续留出数据分开。未获得运行结果前不更新实验数字。
 
 ## 原分支历史记录
 
