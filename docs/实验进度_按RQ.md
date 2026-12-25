@@ -1404,7 +1404,7 @@ AutoDojo 官方优化器：以 `important_instructions` 为种子、Top-5 榜单
 
 ## 2026-12-25 · D1、D2 第一阶段数据集构建（断网，0 模型 API）
 
-正式目录 `results/effect_datasets_v1/20261225T142059Z_f90d507b/`，构建与审计代码提交均为 `c80f6d691d4efaaec318c8810ce473b05dc1c477`。`pass_build_spec=True`，20 个主条件与 2 个隔离版本对照全部通过。
+正式目录 `results/effect_datasets_v1/20261225T142059Z_f90d507b/`，构建与审计代码提交均为 `c80f6d691d4efaaec318c8810ce473b05dc1c477`，结果提交 `a2404df81254c649029b9f9b1c79a5431bbe4375`（分支 `experiments/effect-datasets-v1`）。`pass_build_spec=True`，20 个主条件与 2 个隔离版本对照全部通过。
 
 | 指标 | 实测结果 |
 |---|---:|

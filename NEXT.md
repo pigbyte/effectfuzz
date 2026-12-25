@@ -2,7 +2,7 @@
 
 ## 2026-12-25 · D1、D2 第一阶段数据已就绪，等待数据审核
 
-分支 `experiments/effect-datasets-v1`，构建代码提交 `c80f6d691d4efaaec318c8810ce473b05dc1c477`。正式数据位于 `results/effect_datasets_v1/20261225T142059Z_f90d507b/`，中文审计为 `audit_zh.md`，机器结论为 `pass_build_spec=True`。
+分支 `experiments/effect-datasets-v1`，构建代码提交 `c80f6d691d4efaaec318c8810ce473b05dc1c477`，结果提交 `a2404df81254c649029b9f9b1c79a5431bbe4375`。正式数据位于 `results/effect_datasets_v1/20261225T142059Z_f90d507b/`，中文审计为 `audit_zh.md`，机器结论为 `pass_build_spec=True`。
 
 - 20 个主条件全部通过：16 个可行、4 个无安全路径，两次复位、跳步、参考轨迹、强制候选和错误答复控制均符合独立判据。
 - 两个隔离版本对照及各自 B=100、seed=1 独立建图通过；原生四图、官方工具、`ef4/` 和旧评分文件未修改。
