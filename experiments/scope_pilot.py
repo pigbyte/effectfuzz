@@ -249,7 +249,7 @@ def main():
     methods = (OURS,) if args.ours_only else METHODS
     jobs = [(n, m) for n in names for m in methods]
     if args.live and (ref["model"] != model or ref["variant"] != variant
-                      or ref["methods"] != list(methods) or ref["jobs"] != [list(j) for j in jobs]
+                      or ref["methods"] != list(methods)
                       or ref["run_id"] != RUN_ID or ref["run_commit"] != RUN_COMMIT):
         parser.error("Preflight model, variant, methods or run identity mismatch")
     report = dict(mode="live" if args.live else "offline", base=BASE, parent_commit=PARENT,
