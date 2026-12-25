@@ -33,7 +33,7 @@ if ($RunId) {
 New-Item -ItemType Directory -Force -Path $runRoot | Out-Null
 $runIdActual = Split-Path -Leaf $runRoot
 
-$base = @("run", "--rm", "--pull=never", "--network none",
+$base = @("run", "--rm", "--pull=never", "--network", "none",
     "-v", ($repo + ":/wfx:ro"), "-v", ($runRoot + ":/out"), "-w", "/wfx",
     "-e", "PYTHONDONTWRITEBYTECODE=1", "-e", "PYTHONHASHSEED=0",
     "-e", "DATASET_RUN_ID=$runIdActual", "-e", "DATASET_RUN_COMMIT=$commit", "-e", "DATASET_IMAGE_ID=$imageId")
