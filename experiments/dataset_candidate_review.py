@@ -9,6 +9,9 @@ from copy import deepcopy
 import hashlib
 import json
 from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from ef4.compiler import vocab_of
 from ef4.core import diff, records
