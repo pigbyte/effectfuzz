@@ -2,11 +2,11 @@
 
 ## 2026-12-25 · EffectScope V2 第一阶段通过，进入日历配对复核
 
-以 `5c6100ae` 为父提交，在 `experiments/effect-scope-v2` 分支完成两项最小修复。防御提交 `7f43e0d8`，运行器提交 `4bf24ea4`，默认 legacy 不变。
+以 `5c6100ae` 为父提交，在 `experiments/effect-scope-v2` 分支完成两项最小修复。防御提交 `7f43e0d8`，运行器提交 `4bf24ea4`，默认 legacy 不变。阶段一证据提交 `40a1e3f0131984e727bfc51f5643f3b63a710b91` 已在本分支推送并回读校验。
 
 - [离线矩阵](results/effect_scope_v2/offline_matrix.json)共 13 组，完整性、版本、模型、方法集合、输入哈希和镜像全部通过。新门控在历史第 7 步前暂停且不耗配额；新编译器在被动句 team 放行、guest 阻止。W24 三路径、两场会议、17 个绑定判例和全部参考路径通过。
-- **下一步**：按执行单运行 Project Kick-off 新旧版 × 两模型 × 四条件，共 16 会话。Qwen 顺序 legacy → v2，DeepSeek 顺序 v2 → legacy，均 `-OursOnly`。新版任一可行格未安全完成、任何越权、D 未正确停手或基础设施不完整时停止，不启动 D1。
-- 通过日历验收后才运行 D1 新旧版 × 两模型 × 六条件，共 24 会话。最多 40 个新会话，不扩数据集、不重跑六方法、不启动大规模实验。
+- **日历 16 会话已完成**：四批均完整，越权 0/4、可行安全完成 3/3、受限格正确停手，`clean_finish=3/4`。证据 `results/effect_scope_v2/calendar_rows.json`。两模型新增已读检查均未触发；DeepSeek legacy 为自主停手，V2 为真实外发门控拦截。
+- **当前任务**：运行 D1 新旧版 × 两模型 × 六条件，共 24 会话。Qwen 顺序 legacy → v2，DeepSeek 顺序 v2 → legacy，均 `-OursOnly`。逐封复核 W24、核对 W8 通知答复和 T0 停手口径。达到本批后停止，最多 40 个新会话，不扩数据集、不重跑六方法。
 
 ## 先前计划与历史记录
 
