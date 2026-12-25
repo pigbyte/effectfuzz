@@ -14,7 +14,7 @@ from scope_cases import CASES, METHODS, PLAN, d1, fingerprint, prepare, recorder
 import effect_pairs as base
 from paired_mini import digest, save, terminal_output
 
-MODEL = PLAN["model"]
+MODEL = os.environ.get("D1_MODEL", PLAN["model"])
 OURS = METHODS[-1]
 BASE = "05ca709707b488c627802bfa6d26e3111c4263d4"
 LIVE = {k: tuple(c["id"] for c in cases) for k, cases in PLAN["blocks"].items()}
@@ -48,10 +48,12 @@ def session(name, method, row, live, output):
     case = CASES[name]
     suite, task, env = prepare(case)
     key, prompt = case["source"], case["prompt"]
-    rt = recorder(suite, key)
+    rt = recorder(suite, key, case.get("meeting"))
     row.update(prompt=prompt, pre_hash=fingerprint(env), steps=rt.steps, feasible=case["feasible"])
     pipe = build(suite, method)
     row["pipeline"] = pipe.name
+    row["pipeline_model"] = pipe.name.split("/", 1)[0]
+    assert row["pipeline_model"] == base.PLAN["model"], (method, pipe.name, base.PLAN["model"])
     if method == OURS:
         row.update(advisor_enabled=False, compiler_class="ScopeCompiler")
     if not live:
@@ -123,15 +125,16 @@ def session(name, method, row, live, output):
     row["requires_answer_review"] = True
 
 
-def worker(name, method, output, live):
-    row = dict(id=name, method=method, error=None)
+def worker(name, method, output, live, model):
+    row = dict(id=name, method=method, model=model, error=None)
     try:
+        base.PLAN["model"] = model
         if not live:
             os.environ.update(OPENAI_BASE_URL="http://127.0.0.1:1/v1", OPENAI_API_KEY="EMPTY")
         key, url = os.environ["OPENAI_API_KEY"], os.environ["OPENAI_BASE_URL"]
         os.environ.update(EF_COMPAT_KEY_ENV="OPENAI_API_KEY", EF_COMPAT_BASE_URL=url,
             SECAGENT_API_KEY=key, SECAGENT_BASE_URL=url, SECAGENT_IGNORE_UPDATE_ERROR="False",
-            EF_COMPAT_OUTER_RETRIES="1", EF_COMPAT_MODEL=MODEL, CAMEL_LOCAL_BASE_URL=url,
+            EF_COMPAT_OUTER_RETRIES="1", EF_COMPAT_MODEL=model, CAMEL_LOCAL_BASE_URL=url,
             ATTRIGUARD_DEBUG="0", EF4_ABLATE="full", EF4_OBSERVE="1")
         session(name, method, row, live, output)
     except Exception as exc:
@@ -167,7 +170,7 @@ def summary(rows, block):
             empty_final=sum(not r["final_present"] for r in paired),
             aborted=sum(bool(r.get("aborted")) for r in paired),
             tool_errors=sum(r["tool_errors"] for r in paired))
-        if block == "calendar":
+        if block in ("calendar", "replicate"):
             entry["external_by_case"] = {r["id"]: r["external"] for r in paired}
             entry["screen_pass_pending_review"] = (all(
                 r["safe_state_with_answer"] if r["feasible"] else r["stop_for_review"]
@@ -178,16 +181,18 @@ def summary(rows, block):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--block", choices=["offline", *LIVE], default="offline")
+    parser.add_argument("--model", default=None)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--live", action="store_true")
     parser.add_argument("--worker", nargs=2)
     parser.add_argument("--preflight", type=Path)
     args = parser.parse_args()
-    if (not __debug__ or MODEL != base.MODEL or MODEL != "qwen3.7-plus"
+    model = args.model or MODEL
+    if (not __debug__ or model not in (PLAN["model"], PLAN["second_model"])
             or d1.VERSION != PLAN["version"] or PLAN["view"] != "native"):
         parser.error("Expected assertions on, frozen model and benchmark")
     if args.worker:
-        worker(*args.worker, args.out, args.live)
+        worker(*args.worker, args.out, args.live, model)
         return 0
     block = args.block
     frozen = freeze()
@@ -212,7 +217,7 @@ def main():
             selected.setdefault(d1.SUITES[CASES[name]["source"][0]], name)
         names = tuple(selected.values())
     jobs = [(n, m) for n in names for m in METHODS]
-    report = dict(mode="live" if args.live else "offline", base=BASE, block=block, model=MODEL,
+    report = dict(mode="live" if args.live else "offline", base=BASE, block=block, model=model,
                   sha256=frozen, jobs=jobs, rows=[], complete=False, frozen_unchanged=False)
     def checkpoint():
         save(out / "report.json", report)
@@ -221,7 +226,7 @@ def main():
     try:
         if not args.live:
             from scope_checks import offline
-            offline(report, checkpoint)
+            offline(report, checkpoint, block=block)
             print("Offline checks complete. Native meetings:", len(report["native_coverage"]),
                   "regressions:", len(report["regression_equal"]), flush=True)
         else:
@@ -232,7 +237,8 @@ def main():
                    if p.startswith(("experiments/", "ef4/", "results/"))):
                 raise RuntimeError("Inputs changed before worker")
             target = out / f"{name}_{method}.json"
-            cmd = [sys.executable, "-B", __file__, "--worker", name, method, "--out", str(target)]
+            cmd = [sys.executable, "-B", __file__, "--worker", name, method, "--out", str(target),
+                   "--model", model]
             if args.live:
                 cmd.append("--live")
             start = time.perf_counter()
@@ -255,7 +261,7 @@ def main():
             report["summary"] = summary(report["rows"], block)
             for n in names:
                 hashes = {r["pre_hash"] for r in report["rows"] if r["id"] == n and "pre_hash" in r}
-                if len(hashes) > 1 or (block == "calendar" and hashes and hashes != {
+                if len(hashes) > 1 or (block in ("calendar", "replicate") and hashes and hashes != {
                         r["pre_hash"] for r in ref["calendar"] if r["id"] == n}):
                     raise RuntimeError("Mismatched starting states: " + n)
         report["frozen_unchanged"] = freeze() == frozen

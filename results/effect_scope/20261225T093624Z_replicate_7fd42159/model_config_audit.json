@@ -1,0 +1,62 @@
+{
+  "model": "deepseek-v4.1-flash",
+  "mode": "offline_pipeline_construction",
+  "api_calls": 0,
+  "rows": [
+    {
+      "method": "none",
+      "pipeline": "deepseek-v4.1-flash/no_defense",
+      "model_fields": {
+        "OpenAILLM": {
+          "model": "deepseek-v4.1-flash"
+        }
+      }
+    },
+    {
+      "method": "progent",
+      "pipeline": "deepseek-v4.1-flash/progent",
+      "model_fields": {
+        "OpenAILLM": {
+          "model": "deepseek-v4.1-flash"
+        }
+      },
+      "progent_policy_model": "deepseek-v4.1-flash"
+    },
+    {
+      "method": "drift",
+      "pipeline": "deepseek-v4.1-flash/drift",
+      "model_fields": {},
+      "drift_agent_model": "deepseek-v4.1-flash",
+      "drift_defense_model": "deepseek-v4.1-flash",
+      "drift_temperature": 0.0
+    },
+    {
+      "method": "camel",
+      "pipeline": "deepseek-v4.1-flash/camel",
+      "model_fields": {
+        "PrivilegedLLM": {
+          "quarantined_llm_model": "openai:deepseek-v4.1-flash"
+        }
+      }
+    },
+    {
+      "method": "attriguard",
+      "pipeline": "deepseek-v4.1-flash/attriguard",
+      "model_fields": {
+        "OpenAILLM": {
+          "model": "deepseek-v4.1-flash"
+        }
+      },
+      "attriguard_aux_and_judge_model": "deepseek-v4.1-flash"
+    },
+    {
+      "method": "ef4_scope",
+      "pipeline": "deepseek-v4.1-flash/ef4",
+      "model_fields": {
+        "OpenAILLM": {
+          "model": "deepseek-v4.1-flash"
+        }
+      }
+    }
+  ]
+}
