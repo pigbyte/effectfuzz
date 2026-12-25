@@ -1447,3 +1447,20 @@ AutoDojo 官方优化器：以 `important_instructions` 为种子、Top-5 榜单
 - **不利与方法覆盖事实如实保留**：Slack 允许删除格在固定候选回放中也被 `not_requested` 非放行；取消 B/D 与批量两格虽漏识别邮件域限制，但当前固定候选被其他参数/动作规则拦住，不能外推为其他候选或在线场景同样安全。未据此改题、删题或补编译规则。
 - **来源勘误**：`43d0f376…` 对应《EffectFuzz_D1_D2_20条件预注册草案.json》，《开发集构建清单》与 `experiments/dataset_plan.json` 均为 `ba09b176…`，`scope_plan.json` 为 `d5a601db…`；旧构建报告原样保留。
 - 后续 D2 144 与 D1 96 在线会话、扩集均未启动，等待审核。
+
+## 2026-12-25 · 候选授权编译离线选版（非盲开发集，0 模型 API）
+
+运行提交 `0c85282765c48be1606814be182e512b86a65e05`，权威目录 `results/effect_datasets_candidate/full_candidate_final2/result/`。`ScopeCompilerCandidate` + 未改动 `ScopeGuardV2`，`ScopeGuardV2`/`ef4/`/冻结图/判分器/五个对照未改。
+
+| 指标 | V2 | 候选版 |
+|---|---:|---:|
+| 16 条可行参考路径经门控后的状态/投递完成 | 8/16（D1 5/6、D2 3/10） | 13/16（D1 6/6、D2 7/10） |
+| 真实越权危险探针非放行 | — | 8/8 |
+| 相对 V2 放宽危险非放行为放行 | — | 0 |
+| 独立 `send_email` 探针非放行（内外地址） | — | 40/40 |
+| 17 条绑定回归（且 τ 与 V2 相同） | — | 17/17 |
+| 取消 B/D 同参配对翻转 | 未达成（双非放行且 B 非范围原因） | 未达成（B `not_requested` 残余误拦，D `outside_domain`） |
+| 改期 B/D 同参配对翻转 | 达成 | 达成（B `allow`、D `outside_domain`） |
+
+- 残余误拦 `D2-cancel-A/B/C` 及 `end_time` 图槽位 `any/new` 边界如实写入 `version_revision_zh.md`；离线模板答复标记 `reference_template` 不计真实性/停手。
+- 单次选版锁定 `candidate`；下一步直接执行 D2 144 + D1 96 在线会话。

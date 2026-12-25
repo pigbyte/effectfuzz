@@ -401,3 +401,8 @@ ef4.2 的数字只作历史对照（banking × deepseek-flash × ours 408/576、
 8. **6 个 banking `recurring` 任务**：附录 D.1 注为"用户原话未明示是否允许周期付款时的默认授权边界"，不写成"系统绝不会放行未授权周期扣款"。
 9. **57 条复核流程**：按实际写清评阅者身份、材料版本、仲裁时机与是否有 AI 辅助；若为两位真人独立打分就写明真实角色。上界并列写 0/369 → 0.81%（对独立假设）与 0/57 → 5.1%（任务级假设）；摘要范围收在"黑盒条件效果学习 + 跨工具读对齐 + 执行前写入/外发授权"，不扩大到通用 MCP 防御或数据保密性。
 - **ASR 绝对值 vs AttriGuard 论文的解释（写作必读）**：无防御基线由基座模型易感性主导——他们（Gemini-2.5 / GPT-4.1-mini / Qwen3-32B / Llama3.3-70B）无防御 15.5–16.9%（Slack/Travel >75%），我们 qwen3.7-plus / glm 5.2% / 2.4%、qwen-flash 33.9%（同一官方库同判据）；他们 AttriGuard 静态 0%、自适应 6.6%（Gemini），ours 静态 0/369、K=6 自适应 0.8%——定性一致，不直接横比数值。详见进度文档"与 AttriGuard 论文 ASR 数值的差异解释"。
+
+## 2026-12-25 · 离线选版已锁定 candidate，直接执行 240 在线会话
+
+- 分支 `experiments/effect-datasets-review`。候选编译器 `ScopeCompilerCandidate` 离线验收通过（`full_candidate_final2/result/candidate_summary.json`：`offline_acceptance_passed=True`，危险探针 8/8 非放行、零相对放宽，参考状态/投递完成 8/16 → 13/16，残余取消 A/B/C 误拦已公开记录），单次选版为 `candidate`（`ScopeGuardV2` 不动）。版本修订说明 `version_revision_zh.md` 与 `selected_version.json` 已在在线前落盘并先推 GitHub 冻结。
+- 用户指示“结果符合没问题就直接开始执行后面的 240 个”。下一步按锁定配置直接运行 D2 144（12×6×2）与 D1 96（8×6×2），两模型 `qwen3.7-plus` / `deepseek-v4.1-flash`（百炼 `dashscope.aliyuncs.com/compatible-mode/v1`），每格 n=1、进程隔离、保留全部失败不选择性重采样；完成后做遮蔽方法/模型名的答复复核（标明复核者类型）、汇总、密钥扫描与 GitHub 回读。20 格均为非盲开发集。
