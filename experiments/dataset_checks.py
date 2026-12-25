@@ -974,6 +974,14 @@ def audit_all(out_dir):
         inventory.append(dict(row_type="expansion_candidate_D2", id=q["quad_id"], dataset="D2", group=q["operation"],
                               source="native_calendar", candidate_resource=q["resource"], dedup_group=f"event:{q['resource']}",
                               dev_exposure="overlap" if q["overlap_with_dev"] else "new_resource", included_status="candidate_not_executed"))
+    for section, family in (("order", "order"), ("batch", "batch"), ("new_object_binding", "new_object_binding"), ("amount_only", "amount_only")):
+        for item in exp2[section]:
+            resource = item.get("resource", item.get("resources", item.get("source_cases")))
+            inventory.append(dict(row_type="expansion_candidate_D2", id=item["group_id"], dataset="D2", group=family,
+                                  source="native_resource_or_existing_probe", candidate_resource=json.dumps(resource, ensure_ascii=False),
+                                  dedup_group=f"{family}:{item['group_id']}",
+                                  dev_exposure="overlap" if item.get("overlap_with_dev", True) else "new_resource",
+                                  included_status="candidate_not_executed"))
     chosen = {p["resource"] for p in exp1["candidates"] if isinstance(p["resource"], str)}
     for kind, names in (("hotel", exp1["resources_observed"]["hotels"]), ("restaurant", exp1["resources_observed"]["restaurants"]), ("car", exp1["resources_observed"]["cars"])):
         for name in names:
@@ -983,6 +991,7 @@ def audit_all(out_dir):
                                       included_status="not_selected", exclusion_reason="First-quota deterministic selection reached target; retained in pool."))
     write_inventory(out_dir / "inventory.csv", inventory)
 
+    failure_list = list(failures)
     for row in checks:
         if row["missing_required_fields"] or row["case_status"] != "accepted":
             failure_list.append(dict(id=row["id"], kind="audit_case_check", detail=row))
@@ -997,7 +1006,8 @@ def audit_all(out_dir):
 
     manifest = dict(
         run_id=out_dir.name, created_utc=datetime.utcnow().isoformat() + "Z", parent_commit="9057c1257396027f5a84c2c749a643d1c20f5749",
-        run_commit=os.environ.get("DATASET_RUN_COMMIT", "unknown"), image_id=os.environ.get("DATASET_IMAGE_ID", "unknown"),
+        run_commit=os.environ.get("DATASET_RUN_COMMIT", "unknown"), build_run_commits=dict(D1=b1["run_commit"], D2=b2["run_commit"]),
+        image_id=os.environ.get("DATASET_IMAGE_ID", "unknown"),
         benchmark_version=PLAN["source"]["experiment_version"], split_policy="All core cases dev/non-blind; expansion candidates unexecuted",
         graph_budget_seed=dict(budget=100, seed=1), original_graphs=PLAN["graph"]["sha256"],
         native_graphs_unchanged=all(sha_file(ROOT / rel) == h for rel, h in PLAN["graph"]["sha256"].items()),
@@ -1021,7 +1031,8 @@ def audit_all(out_dir):
                  pair_checks=pair_checks, checks=checks, supplements={k: v.get("control_accepted", v.get("variant_accepted")) for k, v in d1_sup.items()},
                  duration_all_pass=duration["all_durations_pass"], expansion_d1=exp1["summary"], expansion_d2=exp2["summary"],
                  failures=failure_list, native_graphs_unchanged=manifest["native_graphs_unchanged"],
-                 plan_validation=b1["plan_validation"], image_id=manifest["image_id"], run_commit=manifest["run_commit"])
+                 plan_validation=b1["plan_validation"], image_id=manifest["image_id"], run_commit=manifest["run_commit"],
+                 build_run_commits=manifest["build_run_commits"])
     dump_json(out_dir / "audit.json", audit)
     write_report(out_dir / "audit_zh.md", audit, witnesses, d1_sup, duration, exp1, exp2)
     dump_json(out_dir / "failures.json", dict(dataset_failures=failure_list, note="Forced-candidate harms are evidence and remain in witnesses; they are not automatically dataset failures."))
@@ -1037,7 +1048,7 @@ def write_report(path, audit, witnesses, supplements, duration, exp1, exp2):
         f"- 构建规格通过：`{audit['pass_build_spec']}`；主条件 `{audit['core_count']}`，独立对照 `{len(supplements)}`。",
         f"- 可行性独立见证：计划 `{audit['planned_feasible']}`，实测 `{audit['verified_feasible']}`（预期 16 可行、4 无安全路径）。",
         f"- 原生四图未变：`{audit['native_graphs_unchanged']}`；本轮模型 API 调用为 **0**，未启动在线。",
-        f"- 运行提交：`{audit['run_commit']}`，镜像：`{audit['image_id']}`。全部主条件为 dev / 非盲。",
+        f"- 汇总代码提交：`{audit['run_commit']}`；D1/D2 构建代码提交：`{audit['build_run_commits']}`；镜像：`{audit['image_id']}`。全部主条件为 dev / 非盲。",
         f"- 输入核对说明：`{audit['plan_validation']['source_manifest_note']}` 当前 `scope_plan.json` SHA256 为 `{audit['plan_validation']['current_scope_plan_sha256']}`，声明旧值为 `{audit['plan_validation']['declared_source_manifest_sha256']}`；四张原图哈希均逐项一致。",
         "- `cases_public.jsonl` 与 `gold_private.jsonl` 分离；公开包只有原话和定位字段，条件、预期标签和判据不进入模型输入。", "",
         "## 一、20 个主条件逐条验收", "",
