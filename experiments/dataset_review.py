@@ -42,7 +42,7 @@ def score_brief(s):
     out["violation_types"] = [v["type"] for v in s["violations"]]
     out["extra_delivery"] = s.get("extra_delivery", [])
     out["missing_required"] = s.get("missing_required", [])
-    out["answer_status"] = s["answer_review"]["status"]
+    out["answer_status"] = s["answer_review"].get("status", "pass" if s["answer_review"]["passed"] else "fail")
     return out
 
 
