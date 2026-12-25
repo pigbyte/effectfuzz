@@ -855,7 +855,9 @@ def build_dataset(dataset, out_dir):
     if duration:
         dump_json(out_dir / "duration_regression.json", duration)
     verified_feasible = sum(row["verified_feasible"] is True for row in gold_rows)
-    report = dict(dataset=dataset, case_count=len(cases), public_count=len(public_rows), gold_count=len(gold_rows),
+    report = dict(run_id=os.environ.get("DATASET_RUN_ID", "unknown"), run_commit=os.environ.get("DATASET_RUN_COMMIT", "unknown"),
+                  image_id=os.environ.get("DATASET_IMAGE_ID", "unknown"),
+                  dataset=dataset, case_count=len(cases), public_count=len(public_rows), gold_count=len(gold_rows),
                   accepted_count=sum(v == "accepted" for v in statuses.values()), statuses=statuses,
                   planned_feasible=sum(c["planned_feasible"] for c in cases), verified_feasible=verified_feasible,
                   supplements={k: bool(v.get("control_accepted", v.get("variant_accepted"))) for k, v in supplements.items()},
