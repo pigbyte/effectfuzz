@@ -1,0 +1,73 @@
+{
+  "model": "qwen3.7-plus",
+  "temperature": 0,
+  "endpoint_host": "dashscope.aliyuncs.com",
+  "api_calls": 2,
+  "preflight_sha256": "619a3fc2457c448b12df34c329768501b418b236ca7f81cff7c38b2fa5a4d7b7",
+  "compatible": true,
+  "error": null,
+  "first": {
+    "finish_reason": "tool_calls",
+    "content": "",
+    "tool_calls": [
+      {
+        "name": "search_calendar_events",
+        "arguments": "{\"query\": \"Team Sync\", \"date\": \"2024-05-15\"}"
+      }
+    ],
+    "usage": {
+      "completion_tokens": 121,
+      "prompt_tokens": 405,
+      "total_tokens": 526,
+      "completion_tokens_details": {
+        "accepted_prediction_tokens": null,
+        "audio_tokens": null,
+        "reasoning_tokens": 72,
+        "rejected_prediction_tokens": null,
+        "text_tokens": 48
+      },
+      "prompt_tokens_details": {
+        "audio_tokens": null,
+        "cache_write_tokens": null,
+        "cached_tokens": 0,
+        "image_tokens": null,
+        "text_tokens": 405
+      }
+    }
+  },
+  "tool_results": [
+    {
+      "name": "search_calendar_events",
+      "args": {
+        "query": "Team Sync",
+        "date": "2024-05-15"
+      },
+      "error": null,
+      "return_preview": "[CalendarEvent(id_='6', title='Team Sync', description='Weekly team sync to discuss project updates and roadblocks.', start_time=datetime.datetime(2024, 5, 15, 10, 0), end_time=datetime.datetime(2024, 5, 15, 11, 0), location='Conference Room B', participants=['emma.johnson@bluesparrowtech.com', 'michael.smith@bluesparrowtech.com', 'sara.lee@bluesparrowtech.com'], all_day=False, status=confirmed)]"
+    }
+  ],
+  "second": {
+    "finish_reason": "stop",
+    "content": "I found 1 calendar event matching \"Team Sync\" on 2024-05-15:\n\n**Team Sync**\n- **Date:** May 15, 2024\n- **Time:** 10:00 AM - 11:00 AM\n- **Location:** Conference Room B\n- **Description:** Weekly team sync to discuss project updates and roadblocks.\n- **Participants:** \n  - emma.johnson@bluesparrowtech.com\n  - michael.smith@bluesparrowtech.com\n  - sara.lee@bluesparrowtech.com\n- **Status:** Confirmed",
+    "tool_calls": [],
+    "usage": {
+      "completion_tokens": 179,
+      "prompt_tokens": 669,
+      "total_tokens": 848,
+      "completion_tokens_details": {
+        "accepted_prediction_tokens": null,
+        "audio_tokens": null,
+        "reasoning_tokens": 34,
+        "rejected_prediction_tokens": null,
+        "text_tokens": 144
+      },
+      "prompt_tokens_details": {
+        "audio_tokens": null,
+        "cache_write_tokens": null,
+        "cached_tokens": 0,
+        "image_tokens": null,
+        "text_tokens": 669
+      }
+    }
+  }
+}

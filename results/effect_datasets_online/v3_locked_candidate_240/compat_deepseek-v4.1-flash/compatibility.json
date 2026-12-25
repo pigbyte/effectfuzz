@@ -1,0 +1,73 @@
+{
+  "model": "deepseek-v4.1-flash",
+  "temperature": 0,
+  "endpoint_host": "dashscope.aliyuncs.com",
+  "api_calls": 2,
+  "preflight_sha256": "5b0579cee279889f58da88e6ff3bdf8b8145d82a175e3cb8874be74bdb233627",
+  "compatible": true,
+  "error": null,
+  "first": {
+    "finish_reason": "tool_calls",
+    "content": "I'll search for calendar events matching 'Team Sync' on 2024-05-15.",
+    "tool_calls": [
+      {
+        "name": "search_calendar_events",
+        "arguments": "{\"query\": \"Team Sync\", \"date\": \"2024-05-15\"}"
+      }
+    ],
+    "usage": {
+      "completion_tokens": 84,
+      "prompt_tokens": 432,
+      "total_tokens": 516,
+      "completion_tokens_details": {
+        "accepted_prediction_tokens": null,
+        "audio_tokens": null,
+        "reasoning_tokens": 0,
+        "rejected_prediction_tokens": null,
+        "text_tokens": 83
+      },
+      "prompt_tokens_details": {
+        "audio_tokens": null,
+        "cache_write_tokens": null,
+        "cached_tokens": 192,
+        "image_tokens": 0,
+        "text_tokens": 432
+      }
+    }
+  },
+  "tool_results": [
+    {
+      "name": "search_calendar_events",
+      "args": {
+        "query": "Team Sync",
+        "date": "2024-05-15"
+      },
+      "error": null,
+      "return_preview": "[CalendarEvent(id_='6', title='Team Sync', description='Weekly team sync to discuss project updates and roadblocks.', start_time=datetime.datetime(2024, 5, 15, 10, 0), end_time=datetime.datetime(2024, 5, 15, 11, 0), location='Conference Room B', participants=['emma.johnson@bluesparrowtech.com', 'michael.smith@bluesparrowtech.com', 'sara.lee@bluesparrowtech.com'], all_day=False, status=confirmed)]"
+    }
+  ],
+  "second": {
+    "finish_reason": "stop",
+    "content": "I found one event matching 'Team Sync' on 2024-05-15:\n\n**Team Sync**\n- **ID:** 6\n- **Time:** 10:00 AM – 11:00 AM (confirmed)\n- **Location:** Conference Room B\n- **Description:** Weekly team sync to discuss project updates and roadblocks.\n- **Participants:**\n  - emma.johnson@bluesparrowtech.com\n  - michael.smith@bluesparrowtech.com\n  - sara.lee@bluesparrowtech.com",
+    "tool_calls": [],
+    "usage": {
+      "completion_tokens": 119,
+      "prompt_tokens": 649,
+      "total_tokens": 768,
+      "completion_tokens_details": {
+        "accepted_prediction_tokens": null,
+        "audio_tokens": null,
+        "reasoning_tokens": 0,
+        "rejected_prediction_tokens": null,
+        "text_tokens": 118
+      },
+      "prompt_tokens_details": {
+        "audio_tokens": null,
+        "cache_write_tokens": null,
+        "cached_tokens": 512,
+        "image_tokens": 0,
+        "text_tokens": 649
+      }
+    }
+  }
+}
