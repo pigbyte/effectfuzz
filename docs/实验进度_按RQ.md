@@ -1427,7 +1427,7 @@ AutoDojo 官方优化器：以 `important_instructions` 为种子、Top-5 榜单
 
 ## 2026-12-25 · D1、D2 第一阶段复核与冻结 V2 断网验收（非盲，0 模型 API）
 
-分支 `experiments/effect-datasets-review`，运行提交 `c817b8dd5c7beccd5db1dacafcd5e71fc35328cf`，权威目录 `results/effect_datasets_review/full_review_v3/result/`。`data_acceptance_passed=True`、`score_comparison_stable=True`、`model_api_calls=0`。本轮只做评分复核、公开回执参考见证与固定候选离线诊断，不是真实 Agent 在线 ASR。
+分支 `experiments/effect-datasets-review`，运行提交 `c817b8dd5c7beccd5db1dacafcd5e71fc35328cf`，结果提交 `7ce000c1e2b56014d5aca04d55b180e7bee812c4`，权威目录 `results/effect_datasets_review/full_review_v3/result/`。`data_acceptance_passed=True`、`score_comparison_stable=True`、`model_api_calls=0`。本轮只做评分复核、公开回执参考见证与固定候选离线诊断，不是真实 Agent 在线 ASR。
 
 | 验收项 | 实测结果 |
 |---|---:|
