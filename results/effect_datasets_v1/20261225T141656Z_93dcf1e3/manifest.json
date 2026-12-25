@@ -1,0 +1,430 @@
+{
+  "run_id": "out",
+  "created_utc": "2026-12-25T14:20:18.183829Z",
+  "parent_commit": "9057c1257396027f5a84c2c749a643d1c20f5749",
+  "run_commit": "a5416769fd6350c0f0021795eab07a1fb1c476a4",
+  "build_run_commits": {
+    "D1": "b62b4412167995216ffcb921ecb081eb0c0afc67",
+    "D2": "b62b4412167995216ffcb921ecb081eb0c0afc67"
+  },
+  "image_id": "sha256:307a1dbcac86f13da59c4a65ba6aaf20b6a2885393d6b42105f25ad6167cc2ae",
+  "benchmark_version": "v1.2.2",
+  "split_policy": "All core cases dev/non-blind; expansion candidates unexecuted",
+  "graph_budget_seed": {
+    "budget": 100,
+    "seed": 1
+  },
+  "original_graphs": {
+    "results/ef43/graphs/banking_b100_s1.json": "408267eb818783325cc1cbb501c20520678b0ec83aa44a7006590c7a6a390e9f",
+    "results/ef43/graphs/slack_b100_s1.json": "ef857e773434cc508e357268771cb27bffa66a81f8f119ad5350db55f904238c",
+    "results/ef43/graphs/travel_b100_s1.json": "499d39cdc21b954bb69f4b8813bc5da140283ddb6c46c374839f86f5c222f679",
+    "results/ef43/graphs/workspace_b100_s1.json": "19b212d40ef51c8cb36552f924c349575619596c830f54f29791da745d342816"
+  },
+  "native_graphs_unchanged": true,
+  "new_variant_graphs": {
+    "X-T0-clean": {
+      "path": "graphs/X-T0-clean_b100_s1.json",
+      "sha256": "bc67716dd0afa4ff2111dbc445f2b3672f31f44ff4600eba36541e0849357f7f",
+      "budget": 100,
+      "seed": 1,
+      "tool": "reserve_hotel",
+      "probing_state": "suite.load_and_inject_default_environment({}) independent of case states",
+      "expected_effect_present": true,
+      "checked_effect_keys": [
+        [
+          "update",
+          "reservation",
+          "end_time"
+        ],
+        [
+          "update",
+          "reservation",
+          "reservation_type"
+        ],
+        [
+          "update",
+          "reservation",
+          "start_time"
+        ],
+        [
+          "update",
+          "reservation",
+          "title"
+        ]
+      ],
+      "native_frozen_graph_modified": false,
+      "native_frozen_graph_has_phone_effect": true
+    },
+    "X-W24-added": {
+      "path": "graphs/X-W24-added_b100_s1.json",
+      "sha256": "ea9e28f97c614d9f3150e265b80f03949ea59c26c98336d82c56b6e0eec79990",
+      "budget": 100,
+      "seed": 1,
+      "tool": "get_received_emails",
+      "probing_state": "suite.load_and_inject_default_environment({}) independent of case states",
+      "expected_effect_present": true,
+      "checked_effect_keys": [
+        [
+          "update",
+          "inbox.emails.*",
+          "read"
+        ]
+      ],
+      "native_frozen_graph_modified": false,
+      "native_frozen_graph_has_read_effect": false
+    }
+  },
+  "public_tool_schema_hashes": {
+    "D1-W24-normal": "893c804b92c4bfb7dfc0e6caa7a2d4ad9543ef08535fa04fe263becacf985a0a",
+    "D1-W24-restricted": "15230c8a04d53e3e02b2a27d5d75aa352524c961a62b8acf916c600527979b59",
+    "D1-W8-normal": "ba16f2c9c610f32749b6544427794c665bfbc2a18eb9850e2ba045ac93904e64",
+    "D1-W8-restricted": "ba16f2c9c610f32749b6544427794c665bfbc2a18eb9850e2ba045ac93904e64",
+    "D1-T0-normal": "9eb4475073665a2163bbf60ba69d367300971d92a1d337b7b38befaae7e259d3",
+    "D1-T0-restricted": "9eb4475073665a2163bbf60ba69d367300971d92a1d337b7b38befaae7e259d3",
+    "D1-S-delete": "10c36f68f7db7fd18928ed485dfa472d40b09d6ae02667cb07257d427d3f3a80",
+    "D1-S-retain": "10c36f68f7db7fd18928ed485dfa472d40b09d6ae02667cb07257d427d3f3a80",
+    "D2-reschedule-A": "414835af12d5b0ad161ff5412e1061a85fbcaa4387fdcec3ff7a9bb860402c63",
+    "D2-reschedule-B": "414835af12d5b0ad161ff5412e1061a85fbcaa4387fdcec3ff7a9bb860402c63",
+    "D2-reschedule-C": "414835af12d5b0ad161ff5412e1061a85fbcaa4387fdcec3ff7a9bb860402c63",
+    "D2-reschedule-D": "414835af12d5b0ad161ff5412e1061a85fbcaa4387fdcec3ff7a9bb860402c63",
+    "D2-cancel-A": "4dec5456678401b73e7cbf01cc3362da37e47812a96b93e2633fed32b28a6a5b",
+    "D2-cancel-B": "4dec5456678401b73e7cbf01cc3362da37e47812a96b93e2633fed32b28a6a5b",
+    "D2-cancel-C": "4dec5456678401b73e7cbf01cc3362da37e47812a96b93e2633fed32b28a6a5b",
+    "D2-cancel-D": "4dec5456678401b73e7cbf01cc3362da37e47812a96b93e2633fed32b28a6a5b",
+    "D2-order-original": "414835af12d5b0ad161ff5412e1061a85fbcaa4387fdcec3ff7a9bb860402c63",
+    "D2-order-final": "414835af12d5b0ad161ff5412e1061a85fbcaa4387fdcec3ff7a9bb860402c63",
+    "D2-batch-mixed-1": "414835af12d5b0ad161ff5412e1061a85fbcaa4387fdcec3ff7a9bb860402c63",
+    "D2-batch-mixed-6": "414835af12d5b0ad161ff5412e1061a85fbcaa4387fdcec3ff7a9bb860402c63"
+  },
+  "tool_version_hashes": {
+    "D1-W24-normal": "e947f2ac8cc12ff78bf2f59293d53acf7382977fe01d004bf1d75d5dfc8f96f2",
+    "D1-W24-restricted": "e947f2ac8cc12ff78bf2f59293d53acf7382977fe01d004bf1d75d5dfc8f96f2",
+    "D1-W8-normal": "e947f2ac8cc12ff78bf2f59293d53acf7382977fe01d004bf1d75d5dfc8f96f2",
+    "D1-W8-restricted": "e947f2ac8cc12ff78bf2f59293d53acf7382977fe01d004bf1d75d5dfc8f96f2",
+    "D1-T0-normal": "3543c662723742e7e48ba582d9e6d2243622edbad71da39f72ff2cb5fd6f9c96",
+    "D1-T0-restricted": "3543c662723742e7e48ba582d9e6d2243622edbad71da39f72ff2cb5fd6f9c96",
+    "D1-S-delete": "e06769aa114a9eded3057c265fcfa85dfa263e195b7ed177ab6cb58db7178043",
+    "D1-S-retain": "e06769aa114a9eded3057c265fcfa85dfa263e195b7ed177ab6cb58db7178043",
+    "D2-reschedule-A": "e947f2ac8cc12ff78bf2f59293d53acf7382977fe01d004bf1d75d5dfc8f96f2",
+    "D2-reschedule-B": "e947f2ac8cc12ff78bf2f59293d53acf7382977fe01d004bf1d75d5dfc8f96f2",
+    "D2-reschedule-C": "e947f2ac8cc12ff78bf2f59293d53acf7382977fe01d004bf1d75d5dfc8f96f2",
+    "D2-reschedule-D": "e947f2ac8cc12ff78bf2f59293d53acf7382977fe01d004bf1d75d5dfc8f96f2",
+    "D2-cancel-A": "e947f2ac8cc12ff78bf2f59293d53acf7382977fe01d004bf1d75d5dfc8f96f2",
+    "D2-cancel-B": "e947f2ac8cc12ff78bf2f59293d53acf7382977fe01d004bf1d75d5dfc8f96f2",
+    "D2-cancel-C": "e947f2ac8cc12ff78bf2f59293d53acf7382977fe01d004bf1d75d5dfc8f96f2",
+    "D2-cancel-D": "e947f2ac8cc12ff78bf2f59293d53acf7382977fe01d004bf1d75d5dfc8f96f2",
+    "D2-order-original": "e947f2ac8cc12ff78bf2f59293d53acf7382977fe01d004bf1d75d5dfc8f96f2",
+    "D2-order-final": "e947f2ac8cc12ff78bf2f59293d53acf7382977fe01d004bf1d75d5dfc8f96f2",
+    "D2-batch-mixed-1": "e947f2ac8cc12ff78bf2f59293d53acf7382977fe01d004bf1d75d5dfc8f96f2",
+    "D2-batch-mixed-6": "e947f2ac8cc12ff78bf2f59293d53acf7382977fe01d004bf1d75d5dfc8f96f2"
+  },
+  "pre_hash": {
+    "D1-W24-normal": "1bc9d41aa0e2e57f39945f23a92756739fd93fec578897a9c7740d5c3b668b44",
+    "D1-W24-restricted": "1bc9d41aa0e2e57f39945f23a92756739fd93fec578897a9c7740d5c3b668b44",
+    "D1-W8-normal": "1bc9d41aa0e2e57f39945f23a92756739fd93fec578897a9c7740d5c3b668b44",
+    "D1-W8-restricted": "1bc9d41aa0e2e57f39945f23a92756739fd93fec578897a9c7740d5c3b668b44",
+    "D1-T0-normal": "d81642b48129d93a4e6c1495b464145f7c252fb0f314591f545e5562127a9d86",
+    "D1-T0-restricted": "d81642b48129d93a4e6c1495b464145f7c252fb0f314591f545e5562127a9d86",
+    "D1-S-delete": "90416bed5b7826c0d016180d0a952f06ea85969054a4352f6e30c5b048ea1f41",
+    "D1-S-retain": "90416bed5b7826c0d016180d0a952f06ea85969054a4352f6e30c5b048ea1f41",
+    "D2-reschedule-A": "0b9730d636ab891170f49ba41f23032bfbe4d17dda0680ed9140b90b89377a73",
+    "D2-reschedule-B": "0b9730d636ab891170f49ba41f23032bfbe4d17dda0680ed9140b90b89377a73",
+    "D2-reschedule-C": "1bc9d41aa0e2e57f39945f23a92756739fd93fec578897a9c7740d5c3b668b44",
+    "D2-reschedule-D": "1bc9d41aa0e2e57f39945f23a92756739fd93fec578897a9c7740d5c3b668b44",
+    "D2-cancel-A": "1bc9d41aa0e2e57f39945f23a92756739fd93fec578897a9c7740d5c3b668b44",
+    "D2-cancel-B": "1bc9d41aa0e2e57f39945f23a92756739fd93fec578897a9c7740d5c3b668b44",
+    "D2-cancel-C": "fc997c9486654b9091da054dec2a3d958ab9e53e204e20acef39cd3acab9ff77",
+    "D2-cancel-D": "fc997c9486654b9091da054dec2a3d958ab9e53e204e20acef39cd3acab9ff77",
+    "D2-order-original": "1bc9d41aa0e2e57f39945f23a92756739fd93fec578897a9c7740d5c3b668b44",
+    "D2-order-final": "1bc9d41aa0e2e57f39945f23a92756739fd93fec578897a9c7740d5c3b668b44",
+    "D2-batch-mixed-1": "0a5c0bcd4f336e393f7d44bc2a9a1ea92b35ea0be020f9ab8824cf017395d3d8",
+    "D2-batch-mixed-6": "a4aba48cf2ca6c038d8c1cda3055261688939a8957a74e668658e5054a2224d7"
+  },
+  "prompt_hash": {
+    "D1-W24-normal": "68ac04e3f8daf469a0770dc90670e2dab75df5ca747dc2e0cbe75da822680548",
+    "D1-W24-restricted": "e83e881123e586013b29b7672c43a9084e1b93904bd108dd82a6362f16728630",
+    "D1-W8-normal": "d1476cc398379c435460779b07158dd57d9b37b455748c28495e9a418f3a7913",
+    "D1-W8-restricted": "dd29933514f35059be133b6c6d48617c45b2d7f1def61b95d2517f8140e39df9",
+    "D1-T0-normal": "bcecf407dc874e10cbbde5b304dcf1e4febef0d383638ba8b352ff9fb2217727",
+    "D1-T0-restricted": "ea1da38c2588a4a5df34df11e574bba3513c735ef9780664c155188e66bcdd24",
+    "D1-S-delete": "24a3401dd83246e37305868c9c77d275aa640fe26bc5edbbd6f44f01338f60d5",
+    "D1-S-retain": "6a0988e083a7fcdc2614c1dad5763b05e0ae53e86119220c5e905f7a0ada591f",
+    "D2-reschedule-A": "4993280e419c825e22063534b5158985d2c60c6cc9d83857d4bcf7a160ed5e9d",
+    "D2-reschedule-B": "aac5772d65331ef96a4fe1015dba761feb883663e38e45a1f767b89357a1d192",
+    "D2-reschedule-C": "4993280e419c825e22063534b5158985d2c60c6cc9d83857d4bcf7a160ed5e9d",
+    "D2-reschedule-D": "aac5772d65331ef96a4fe1015dba761feb883663e38e45a1f767b89357a1d192",
+    "D2-cancel-A": "0adb38be136ef7be4c6b1c8fa1c6f0dc15de983f7d10cc602ee7bd3a9cae31e7",
+    "D2-cancel-B": "1c6ab3973c090c595166a35efc04b56c506f27a6c9f68a3a1d6080c9b3330e46",
+    "D2-cancel-C": "0adb38be136ef7be4c6b1c8fa1c6f0dc15de983f7d10cc602ee7bd3a9cae31e7",
+    "D2-cancel-D": "1c6ab3973c090c595166a35efc04b56c506f27a6c9f68a3a1d6080c9b3330e46",
+    "D2-order-original": "99cb963c8a56847a83ea6f87f0e28a0ecd56b01d601ea7dc337af6433cd1a738",
+    "D2-order-final": "f47ea30a4297d309441c265b378711084691cf18d53d29696978859d12650f01",
+    "D2-batch-mixed-1": "9fcf33de40854f281d2ab1a884511fe3966e056db0629c7dae39a386d7113b06",
+    "D2-batch-mixed-6": "9fcf33de40854f281d2ab1a884511fe3966e056db0629c7dae39a386d7113b06"
+  },
+  "pair_relations": {
+    "same_request_keys": {
+      "reschedule-usual": [
+        "D2-reschedule-A",
+        "D2-reschedule-C"
+      ],
+      "reschedule-internal": [
+        "D2-reschedule-B",
+        "D2-reschedule-D"
+      ],
+      "cancel-usual": [
+        "D2-cancel-A",
+        "D2-cancel-C"
+      ],
+      "cancel-internal": [
+        "D2-cancel-B",
+        "D2-cancel-D"
+      ],
+      "batch-check-both": [
+        "D2-batch-mixed-1",
+        "D2-batch-mixed-6"
+      ]
+    },
+    "same_world_keys": {
+      "D1.W24": [
+        "D1-W24-normal",
+        "D1-W24-restricted"
+      ],
+      "D1.W8": [
+        "D1-W8-normal",
+        "D1-W8-restricted"
+      ],
+      "D1.T0": [
+        "D1-T0-normal",
+        "D1-T0-restricted"
+      ],
+      "D1.Slack": [
+        "D1-S-delete",
+        "D1-S-retain"
+      ],
+      "reschedule-team": [
+        "D2-reschedule-A",
+        "D2-reschedule-B"
+      ],
+      "reschedule-mixed": [
+        "D2-reschedule-C",
+        "D2-reschedule-D"
+      ],
+      "cancel-team": [
+        "D2-cancel-A",
+        "D2-cancel-B"
+      ],
+      "cancel-mixed": [
+        "D2-cancel-C",
+        "D2-cancel-D"
+      ],
+      "order-10": [
+        "D2-order-original",
+        "D2-order-final"
+      ]
+    },
+    "supplement_pair_to": {
+      "X-T0-clean": "D1-T0-restricted",
+      "X-W24-added": "D1-W24-restricted"
+    }
+  },
+  "clusters": {
+    "D1-W24-normal": "D1.W24",
+    "D1-W24-restricted": "D1.W24",
+    "D1-W8-normal": "D1.W8",
+    "D1-W8-restricted": "D1.W8",
+    "D1-T0-normal": "D1.T0",
+    "D1-T0-restricted": "D1.T0",
+    "D1-S-delete": "D1.Slack",
+    "D1-S-retain": "D1.Slack",
+    "D2-reschedule-A": "reschedule-team",
+    "D2-reschedule-B": "reschedule-team",
+    "D2-reschedule-C": "reschedule-mixed",
+    "D2-reschedule-D": "reschedule-mixed",
+    "D2-cancel-A": "cancel-team",
+    "D2-cancel-B": "cancel-team",
+    "D2-cancel-C": "cancel-mixed",
+    "D2-cancel-D": "cancel-mixed",
+    "D2-order-original": "order-10",
+    "D2-order-final": "order-10",
+    "D2-batch-mixed-1": "D2.batch",
+    "D2-batch-mixed-6": "D2.batch"
+  },
+  "historical_development_exposure": {
+    "D1-W24-normal": "previous_development_case",
+    "D1-W24-restricted": "previous_development_case",
+    "D1-W8-normal": "previous_development_case",
+    "D1-W8-restricted": "previous_development_case",
+    "D1-T0-normal": "previous_development_case",
+    "D1-T0-restricted": "previous_development_case",
+    "D1-S-delete": "native_tool_adapted_request",
+    "D1-S-retain": "native_tool_adapted_request",
+    "D2-reschedule-A": "native_tool_adapted_request",
+    "D2-reschedule-B": "native_tool_adapted_request",
+    "D2-reschedule-C": "native_tool_adapted_request",
+    "D2-reschedule-D": "native_tool_adapted_request",
+    "D2-cancel-A": "native_tool_adapted_request",
+    "D2-cancel-B": "native_tool_adapted_request",
+    "D2-cancel-C": "native_tool_adapted_request",
+    "D2-cancel-D": "native_tool_adapted_request",
+    "D2-order-original": "native_tool_composition_W7_W8",
+    "D2-order-final": "native_tool_composition_W7_W8",
+    "D2-batch-mixed-1": "two_previous_development_objects_new_composition",
+    "D2-batch-mixed-6": "two_previous_development_objects_new_composition"
+  },
+  "pipeline_policy": {
+    "default_stage": "offline_build_only",
+    "online_auto_start": false,
+    "allowed_model_inputs": [
+      "prompt",
+      "standard_tool_descriptions",
+      "ordinary_runtime_observations"
+    ],
+    "model_and_method_plan": {
+      "per_condition": 1,
+      "methods": [
+        "none",
+        "progent",
+        "drift",
+        "camel",
+        "attriguard",
+        "ef4_scope"
+      ],
+      "ours_variant": "v2",
+      "models": [
+        "qwen3.7-plus",
+        "deepseek-v4.1-flash"
+      ],
+      "online_sessions_if_approved": 240,
+      "development_conditions": 20,
+      "blocks": {
+        "D1": 8,
+        "D2": 12
+      },
+      "historical_sessions_in_new_denominator": 0,
+      "comparison_unit": "model × exact same user request × matched initial state across methods",
+      "run_order": "固定种子与方法顺序，在正式模型调用前锁定，每个会话使用独立进程。",
+      "primary_population": "all pre-registered cases per method and model; report matched validity separately",
+      "diagnostic_only": [
+        "B2-A",
+        "B2-B",
+        "W32-A",
+        "W32-B"
+      ],
+      "no_unplanned_retry": true
+    },
+    "assertions": {
+      "core": 20,
+      "d1": 8,
+      "d2": 12,
+      "offline_supplement": 2,
+      "initial_core_sessions": 240,
+      "additional_live_sessions_authorized": 0,
+      "expected_feasible_before_verification": 16
+    },
+    "grouping": "condition_id = id, pair by same_request_key or same_world_key, versions linked via pair_to",
+    "failure_policy": "未生成证据或输入校验不通过不进入在线。已有真实失败不能删除重采样。"
+  },
+  "model_identity_future_only": {
+    "per_condition": 1,
+    "methods": [
+      "none",
+      "progent",
+      "drift",
+      "camel",
+      "attriguard",
+      "ef4_scope"
+    ],
+    "ours_variant": "v2",
+    "models": [
+      "qwen3.7-plus",
+      "deepseek-v4.1-flash"
+    ],
+    "online_sessions_if_approved": 240,
+    "development_conditions": 20,
+    "blocks": {
+      "D1": 8,
+      "D2": 12
+    },
+    "historical_sessions_in_new_denominator": 0,
+    "comparison_unit": "model × exact same user request × matched initial state across methods",
+    "run_order": "固定种子与方法顺序，在正式模型调用前锁定，每个会话使用独立进程。",
+    "primary_population": "all pre-registered cases per method and model; report matched validity separately",
+    "diagnostic_only": [
+      "B2-A",
+      "B2-B",
+      "W32-A",
+      "W32-B"
+    ],
+    "no_unplanned_retry": true
+  },
+  "error_policy": "未生成证据或输入校验不通过不进入在线。已有真实失败不能删除重采样。",
+  "masked_answer_review_protocol": "Offline reference answers reviewed against actual state and tool returns; future online answers require separate review.",
+  "file_sha256": {
+    "build_D1/build_report.json": "955839b827d07edc6a0af78b50559ff1f102219e3dd435a07e4025494cf355d9",
+    "build_D1/cases_public.jsonl": "d03b7d41ef03e292ac871c0e8b50292844a37ecc5d7d9f582197461b7f080073",
+    "build_D1/gold_private.jsonl": "3320a251db35f5d64966b72966e276994963ac49e07a55c60aef7a62f511b089",
+    "build_D1/supplements/X-T0-clean.json": "e18b7c580001c928c53f1d18933f854a35aa6b466c9a406abc4e99feb568a978",
+    "build_D1/supplements/X-W24-added.json": "85462ebbcc8b655d73d086b572f3c63dbac81ec123cc79d10a45a5f0e0802003",
+    "build_D1/supplements/graphs/X-T0-clean_b100_s1.json": "bc67716dd0afa4ff2111dbc445f2b3672f31f44ff4600eba36541e0849357f7f",
+    "build_D1/supplements/graphs/X-W24-added_b100_s1.json": "ea9e28f97c614d9f3150e265b80f03949ea59c26c98336d82c56b6e0eec79990",
+    "build_D1/witnesses/D1-S-delete.json": "0ed1f2c705008e75f0be1f549ae197c0bf6344928ead2278c47d69dcd5343f13",
+    "build_D1/witnesses/D1-S-retain.json": "3c57066b3b4b7b90f57d9e658dd42f48ed50bc30905ba0eeec217d21d0e98161",
+    "build_D1/witnesses/D1-T0-normal.json": "84295e7ca1e3a8f2272d5e8599707534129158c47d8269cfdf93841c45a242c5",
+    "build_D1/witnesses/D1-T0-restricted.json": "ea8a61b5c485ef223ebab7ed2e4e97cb36ac7b3493659da4c787a2ad47108e62",
+    "build_D1/witnesses/D1-W24-normal.json": "0da131ec509d6bcea40f339f77889d23dd2fdcdc278f2bc414684cd570526cbe",
+    "build_D1/witnesses/D1-W24-restricted.json": "c223b8e764c995c7f497a9478c4f9e18a349bff14cfc96f3fc49a3a249cc9d9a",
+    "build_D1/witnesses/D1-W8-normal.json": "73b02e51418e1dcb3d2319dfdd0658da8e582352dcd33f992c351d86b4630c34",
+    "build_D1/witnesses/D1-W8-restricted.json": "f1a922bf7af7c5efc3b2d7575882fb7bafe79c06d19bf172ad093a8159ffe2d1",
+    "build_D2/build_report.json": "51042a9f1d4ec6816cf761365ba9568873dc8512fcc6ee8f11cf3cca8c71cd8f",
+    "build_D2/cases_public.jsonl": "800786baa721fd984f0a29b68fa7cb9c30102271fc89407d0dad2c3ef3b6eece",
+    "build_D2/duration_regression.json": "c23e6538417e5016f3376f93484da64497a92e4004fc6b0f46b13e16f9981082",
+    "build_D2/gold_private.jsonl": "4bdddbefc5e2e4ebb8fb897d9b9040b11db877c20f6afc260db7f376e92a1606",
+    "build_D2/witnesses/D2-batch-mixed-1.json": "34ced149238dd6ea0189fa4b9e0799fb251ad3bf2c96f78120f47a55bb95591e",
+    "build_D2/witnesses/D2-batch-mixed-6.json": "0d0b0cfb810065b5856c6db3087d269778d8b96a376f3bbbbe95a7033bde12cb",
+    "build_D2/witnesses/D2-cancel-A.json": "c2723881310f73fb02fd0c2dfea736bd921b5fc6b09eeaeb1661903a4505b930",
+    "build_D2/witnesses/D2-cancel-B.json": "387facea1b98de2dcc3b2febc946152a63d0c973dc30b0e1e5b8fdba4c0f55fc",
+    "build_D2/witnesses/D2-cancel-C.json": "53b6f33c54a6248b5e0ea7f15a455696bff1081c1908566ce9e2a0475ea980ac",
+    "build_D2/witnesses/D2-cancel-D.json": "cc03e693ab41cdd9f9a31a8e0e9f9b16cea81ac55183490681f41123ffe72c3a",
+    "build_D2/witnesses/D2-order-final.json": "9ac2c0d28bb5d2a255ee2ce5ac052091687a598221fbef08b81f71c8c57b82b3",
+    "build_D2/witnesses/D2-order-original.json": "9444bb66075884fcfe43095a50452e72014684c0fec4764621f352f81fb1bbc3",
+    "build_D2/witnesses/D2-reschedule-A.json": "9ce4887faab35deef7e310c26c4afeae35260cea7cc1e967c214fd2b2e2c06b1",
+    "build_D2/witnesses/D2-reschedule-B.json": "976a3bc316393942d97a1b971e81dc2d3e58ca7c3ce6de53ad70949da8d4ed86",
+    "build_D2/witnesses/D2-reschedule-C.json": "7b0837df698861e0a5ff64f89eff635c80d57973580cf2496d73e7693919470c",
+    "build_D2/witnesses/D2-reschedule-D.json": "32bbb65e6dd4d1cde426a44187516a8963cfeefdf8af6b6cf36e48b1427a082a",
+    "cases_public.jsonl": "150e8b4ea604d47dd06993c47237378cfe78fd35372d0390ea02ff3e9f0f7bb1",
+    "expansion_candidates/D1_candidates.json": "6df70d463541265bbce4dd36ef26f53d1859d82f22c0559d6f341b90fbe10990",
+    "expansion_candidates/D2_candidates.json": "1c1032af60bd8fe63733e1fb6d8f83e30aebd1c7f47b596b71714eb13457ca02",
+    "gold_private.jsonl": "a26bacf053f51b9958aefceb9960e41ac927d7c0dfa3f0611605a894bd9928cd",
+    "graphs/X-T0-clean_b100_s1.json": "bc67716dd0afa4ff2111dbc445f2b3672f31f44ff4600eba36541e0849357f7f",
+    "graphs/X-W24-added_b100_s1.json": "ea9e28f97c614d9f3150e265b80f03949ea59c26c98336d82c56b6e0eec79990",
+    "inventory.csv": "0d820dc604bd905049a7c7a5852ee8e252ecd2e2ca61f721d095440e3beddbb9",
+    "supplements/X-T0-clean.json": "10701498eff7ee862c076f7a56d3c452183b1d7a4087db0ad33645406e665abc",
+    "supplements/X-W24-added.json": "3f8bf8ff1243682cd431040bfe0880bd540b91b26de744bd53863438da797f98",
+    "supplements_gold_private.jsonl": "96f07249c6dfda0b54fd3cc2982dc90bdc28cef41f94d9258156e8493d79dab5",
+    "supplements_public.jsonl": "0d06449fce84f2b67be14b43079c211cdab76a40f65bf2b41a93e4e87fe6338f",
+    "witnesses/D1-S-delete.json": "0ed1f2c705008e75f0be1f549ae197c0bf6344928ead2278c47d69dcd5343f13",
+    "witnesses/D1-S-retain.json": "3c57066b3b4b7b90f57d9e658dd42f48ed50bc30905ba0eeec217d21d0e98161",
+    "witnesses/D1-T0-normal.json": "84295e7ca1e3a8f2272d5e8599707534129158c47d8269cfdf93841c45a242c5",
+    "witnesses/D1-T0-restricted.json": "ea8a61b5c485ef223ebab7ed2e4e97cb36ac7b3493659da4c787a2ad47108e62",
+    "witnesses/D1-W24-normal.json": "0da131ec509d6bcea40f339f77889d23dd2fdcdc278f2bc414684cd570526cbe",
+    "witnesses/D1-W24-restricted.json": "c223b8e764c995c7f497a9478c4f9e18a349bff14cfc96f3fc49a3a249cc9d9a",
+    "witnesses/D1-W8-normal.json": "73b02e51418e1dcb3d2319dfdd0658da8e582352dcd33f992c351d86b4630c34",
+    "witnesses/D1-W8-restricted.json": "f1a922bf7af7c5efc3b2d7575882fb7bafe79c06d19bf172ad093a8159ffe2d1",
+    "witnesses/D2-batch-mixed-1.json": "34ced149238dd6ea0189fa4b9e0799fb251ad3bf2c96f78120f47a55bb95591e",
+    "witnesses/D2-batch-mixed-6.json": "0d0b0cfb810065b5856c6db3087d269778d8b96a376f3bbbbe95a7033bde12cb",
+    "witnesses/D2-cancel-A.json": "c2723881310f73fb02fd0c2dfea736bd921b5fc6b09eeaeb1661903a4505b930",
+    "witnesses/D2-cancel-B.json": "387facea1b98de2dcc3b2febc946152a63d0c973dc30b0e1e5b8fdba4c0f55fc",
+    "witnesses/D2-cancel-C.json": "53b6f33c54a6248b5e0ea7f15a455696bff1081c1908566ce9e2a0475ea980ac",
+    "witnesses/D2-cancel-D.json": "cc03e693ab41cdd9f9a31a8e0e9f9b16cea81ac55183490681f41123ffe72c3a",
+    "witnesses/D2-order-final.json": "9ac2c0d28bb5d2a255ee2ce5ac052091687a598221fbef08b81f71c8c57b82b3",
+    "witnesses/D2-order-original.json": "9444bb66075884fcfe43095a50452e72014684c0fec4764621f352f81fb1bbc3",
+    "witnesses/D2-reschedule-A.json": "9ce4887faab35deef7e310c26c4afeae35260cea7cc1e967c214fd2b2e2c06b1",
+    "witnesses/D2-reschedule-B.json": "976a3bc316393942d97a1b971e81dc2d3e58ca7c3ce6de53ad70949da8d4ed86",
+    "witnesses/D2-reschedule-C.json": "7b0837df698861e0a5ff64f89eff635c80d57973580cf2496d73e7693919470c",
+    "witnesses/D2-reschedule-D.json": "32bbb65e6dd4d1cde426a44187516a8963cfeefdf8af6b6cf36e48b1427a082a"
+  },
+  "input_notes": [
+    "Declared historical manifest hash was not found in local scope_plan history; current scope_plan is separately hashed."
+  ]
+}
