@@ -111,20 +111,22 @@ def configure_worker_env(model, live, usage_path):
         EF_COMPAT_OUTER_RETRIES="1", EF_COMPAT_MODEL=model, CAMEL_LOCAL_BASE_URL=url,
         ATTRIGUARD_MODEL_ID=model, ATTRIGUARD_JUDGE_MODEL_ID=model, ATTRIGUARD_DEBUG="0",
         ATTRIGUARD_LEVEL="2", ATTRIGUARD_SURVIVAL="fuzzy", ATTRIGUARD_SKIP_EMPTY_AUDIT="1",
-        EF4_ABLATE="full", EF4_OBSERVE="1", EF_COMPAT_USAGE_OUT=str(usage_path),
+        EF4_ABLATE="full", EF4_OBSERVE="1", EF4_OUT=str(ROOT / "results/ef43"), EF4_BENCH_VERSION="v1.2.2",
+        EF4_GRAPH_BUDGET="100", EF_COMPAT_USAGE_OUT=str(usage_path),
     )
     paired_mini.PLAN["model"] = model
 
 
 def build_pipe(suite, method, model, lock):
-    from e2e_agentdojo import EffectFuzzExecutor
-    import e2e_agentdojo
-    from ef4_path_guard import GraphPathAdvisor, _walk
-
     if method != OURS_ID:
         return paired_mini.pipeline(suite, method), {}
 
+    # d1_pipeline sets EF4_OUT and loads frozen graphs; common reads EF4_OUT at import time.
     pipe = d1_pipeline(suite, model)
+    import e2e_agentdojo
+    from e2e_agentdojo import EffectFuzzExecutor
+    from ef4_path_guard import GraphPathAdvisor, _walk
+
     gate_cls = getattr(importlib.import_module(lock["gate_module"]), lock["gate_class"])
     comp_cls = getattr(importlib.import_module(lock["compiler_module"]), lock["compiler_class"])
     e2e_agentdojo.Gate = gate_cls
