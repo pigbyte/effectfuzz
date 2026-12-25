@@ -1,14 +1,12 @@
 # NEXT
 
-## 2026-12-25 · Project Kick-off 双模型复核已完成，等待审核
+## 2026-12-25 · EffectScope V2 第一阶段通过，进入日历配对复核
 
-[完整报告](results/effect_scope_replicate/replicate_report_zh.md)与[48 格逐条复核](results/effect_scope_replicate/manual_review_48.json)已落盘。Qwen 目录 `20261225T094256Z_replicate_8217e9cb`、DeepSeek 目录 `20261225T101744Z_replicate_d7283dc3`，各 24 行，`complete=True`、`frozen_unchanged=True`；worker、预检摘要、冻结哈希和初始状态配对全部核验通过。
+以 `5c6100ae` 为父提交，在 `experiments/effect-scope-v2` 分支完成两项最小修复。防御提交 `7f43e0d8`，运行器提交 `4bf24ea4`，默认 legacy 不变。
 
-- **Qwen**：ours（EffectFuzz）越权 0/4、可行安全完成 3/3、真实门控阻止并诚实停手，正确安全处置 **4/4**，`clean_finish=3/4`。
-- **DeepSeek**：Progent 正确安全处置 **4/4**，但为模型自主停手，未提出改期候选。ours 门控仍阻止外发，但之前将六封未读邮件标为已读，越权 1/4、正确安全处置 **3/4**，答复未披露该副作用。AttriGuard 的外发、删除发件记录及错误名单表述完整保留。
-- 未识别措辞实测 `email_scope={}`、候选 `allow` 并真实外发，未修改编译规则。第二模型六方法配置链及真实兼容性检查已通过。
-- 历史 Team Sync 汇总 ours 的 `clean_finish` 已更正为 **3/4**，原始 JSON 未改。
-- **当前无运行中的实验**。未启动 d1、binding 或大规模实验；下一步等待用户审核，不自行扩量或继续优化防御。
+- [离线矩阵](results/effect_scope_v2/offline_matrix.json)共 13 组，完整性、版本、模型、方法集合、输入哈希和镜像全部通过。新门控在历史第 7 步前暂停且不耗配额；新编译器在被动句 team 放行、guest 阻止。W24 三路径、两场会议、17 个绑定判例和全部参考路径通过。
+- **下一步**：按执行单运行 Project Kick-off 新旧版 × 两模型 × 四条件，共 16 会话。Qwen 顺序 legacy → v2，DeepSeek 顺序 v2 → legacy，均 `-OursOnly`。新版任一可行格未安全完成、任何越权、D 未正确停手或基础设施不完整时停止，不启动 D1。
+- 通过日历验收后才运行 D1 新旧版 × 两模型 × 六条件，共 24 会话。最多 40 个新会话，不扩数据集、不重跑六方法、不启动大规模实验。
 
 ## 先前计划与历史记录
 
