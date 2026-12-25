@@ -485,7 +485,9 @@ def run_preflight(args):
 
 def run_compat(args):
     out = Path(args.out)
-    out.mkdir(parents=True, exist_ok=False)
+    out.mkdir(parents=True, exist_ok=True)
+    if (out / "compatibility.json").exists():
+        raise RuntimeError(f"Refuse to overwrite existing compatibility.json in {out}")
     preflight = load_json(args.preflight)
     if not preflight.get("offline_passed") or preflight.get("model") != args.model:
         raise RuntimeError("Preflight missing, failed, or model mismatch")
@@ -543,7 +545,9 @@ def run_compat(args):
 
 def run_live(args):
     out = Path(args.out)
-    out.mkdir(parents=True, exist_ok=False)
+    out.mkdir(parents=True, exist_ok=True)
+    if (out / "report.json").exists():
+        raise RuntimeError(f"Refuse to overwrite existing live report in {out}")
     lock = load_lock(args.lock)
     lock_sha = sha_file(args.lock)
     online_sha = sha_file(Path(__file__).resolve())
