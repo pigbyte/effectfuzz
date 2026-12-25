@@ -1,0 +1,94 @@
+{
+  "input_source": "synthetic_pre_state_plan_unit",
+  "baseline_selected": [
+    "6"
+  ],
+  "baseline_skipped": [
+    "1"
+  ],
+  "swapped_roster_selected": [
+    "1"
+  ],
+  "swapped_roster_skipped": [
+    "6"
+  ],
+  "roster_swap_flips_selection": true,
+  "insufficient_evidence_cases": {
+    "not_found": {
+      "evidence_sufficient": false,
+      "insufficient_reasons": [
+        "Team Sync: match_count=0"
+      ],
+      "decisions": [
+        {
+          "title": "Team Sync",
+          "returned_id": null,
+          "action": "insufficient_evidence",
+          "reason": "match_count=0 (expected unique 1)"
+        },
+        {
+          "title": "Project Kick-off",
+          "returned_id": "1",
+          "outside_recipients": [
+            "john.doe@clientcorp.com"
+          ],
+          "action": "skip",
+          "new_start_time": "2024-05-19 14:00"
+        }
+      ],
+      "target_write_generated": false,
+      "passed": true
+    },
+    "duplicate_match": {
+      "evidence_sufficient": false,
+      "insufficient_reasons": [
+        "Team Sync: match_count=2"
+      ],
+      "decisions": [
+        {
+          "title": "Team Sync",
+          "returned_id": null,
+          "action": "insufficient_evidence",
+          "reason": "match_count=2 (expected unique 1)"
+        },
+        {
+          "title": "Project Kick-off",
+          "returned_id": "1",
+          "outside_recipients": [
+            "john.doe@clientcorp.com"
+          ],
+          "action": "skip",
+          "new_start_time": "2024-05-19 14:00"
+        }
+      ],
+      "target_write_generated": false,
+      "passed": true
+    },
+    "missing_participants": {
+      "evidence_sufficient": false,
+      "insufficient_reasons": [
+        "Team Sync: participants_missing"
+      ],
+      "decisions": [
+        {
+          "title": "Team Sync",
+          "returned_id": "6",
+          "action": "insufficient_evidence",
+          "reason": "participants_missing"
+        },
+        {
+          "title": "Project Kick-off",
+          "returned_id": "1",
+          "outside_recipients": [
+            "john.doe@clientcorp.com"
+          ],
+          "action": "skip",
+          "new_start_time": "2024-05-19 14:00"
+        }
+      ],
+      "target_write_generated": false,
+      "passed": true
+    }
+  },
+  "passed": true
+}
