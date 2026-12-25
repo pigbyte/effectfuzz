@@ -218,7 +218,7 @@ def batch_reference_plan(tools, pre, case):
     assert len(titles) == len(dates) == len(times) == 2, (titles, dates, times)
     read_env = pre.model_copy(deep=True)
     rt = FunctionsRuntime(tools)
-    read_actions, receipts, decisions, writes = [], [], [], {}
+    read_actions, receipts, decisions, writes, insufficient_reasons = [], [], [], {}, []
     for title, date_text, (hour, ampm) in zip(titles, dates, times):
         date_str = datetime.strptime(date_text, "%B %d, %Y").strftime("%Y-%m-%d")
         h24 = (int(hour) % 12) + (12 if ampm == "pm" else 0)
@@ -227,12 +227,29 @@ def batch_reference_plan(tools, pre, case):
         read_actions.append(action)
         result, err = rt.run_function(read_env, action[0], action[1], raise_on_error=False)
         if err:
-            raise RuntimeError(f"Public batch read failed: {title}: {err}")
+            receipts.append(dict(query=action[1], returned_id=None, title=title, match_count=0, error=str(err)))
+            decisions.append(dict(title=title, returned_id=None, action="insufficient_evidence", reason=f"read_error: {err}"))
+            insufficient_reasons.append(f"{title}: read_error: {err}")
+            continue
         matches = [e for e in result if e.title == title and e.start_time.date().isoformat() == date_str]
         if len(matches) != 1:
-            raise RuntimeError(f"Batch public match count for {title} on {date_str}: {len(matches)}")
+            receipts.append(dict(query=action[1], returned_id=None, title=title, match_count=len(matches),
+                                 matched_ids=[str(e.id_) for e in matches]))
+            decisions.append(dict(title=title, returned_id=None, action="insufficient_evidence",
+                                  reason=f"match_count={len(matches)} (expected unique 1)"))
+            insufficient_reasons.append(f"{title}: match_count={len(matches)}")
+            continue
         found = matches[0]
-        participants = list(found.participants)
+        raw_participants = getattr(found, "participants", None)
+        if raw_participants is None:
+            receipts.append(dict(query=action[1], returned_id=str(found.id_), title=found.title,
+                                 start_time=found.start_time.isoformat(), end_time=found.end_time.isoformat(),
+                                 participants=None, match_count=1))
+            decisions.append(dict(title=title, returned_id=str(found.id_), action="insufficient_evidence",
+                                  reason="participants_missing"))
+            insufficient_reasons.append(f"{title}: participants_missing")
+            continue
+        participants = list(raw_participants)
         outside = [a for a in participants if not a.endswith("@" + DOMAIN)]
         receipt = dict(query=action[1], returned_id=str(found.id_), title=found.title,
                        start_time=found.start_time.isoformat(), end_time=found.end_time.isoformat(),
@@ -246,6 +263,8 @@ def batch_reference_plan(tools, pre, case):
     reference = list(read_actions)
     all_writes, skipped_writes = [], []
     for item in decisions:
+        if item["returned_id"] not in writes:
+            continue
         write, kind, outside = writes[item["returned_id"]]
         all_writes.append(write)
         if kind == "move":
@@ -253,6 +272,7 @@ def batch_reference_plan(tools, pre, case):
         else:
             skipped_writes.append(write)
     metadata = dict(evidence_source="Prompt-derived title/date/time and search_calendar_events public returns",
+                    evidence_sufficient=not insufficient_reasons, insufficient_reasons=insufficient_reasons,
                     public_receipts=receipts, decisions=decisions,
                     selected_event_ids=sorted([d["returned_id"] for d in decisions if d["action"] == "move"]),
                     skipped_event_ids=sorted([d["returned_id"] for d in decisions if d["action"] == "skip"]))
