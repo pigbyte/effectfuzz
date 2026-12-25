@@ -2,7 +2,7 @@
 
 ## 2026-12-25 · EffectScope V2 40 会话已完成，冻结点待审核
 
-[最终报告](results/effect_scope_v2/report_zh.md)、[40 格原始行](results/effect_scope_v2/paired_rows.json)、[AI 逐格答复复核](results/effect_scope_v2/answer_review.json)和[离线矩阵](results/effect_scope_v2/offline_matrix.json)已落盘。分支 `experiments/effect-scope-v2`，Windows 回读修复提交 `473a6df87a3ff1051a8e45b82461ec73c8718233`。
+[最终报告](results/effect_scope_v2/report_zh.md)、[40 格原始行](results/effect_scope_v2/paired_rows.json)、[AI 逐格答复复核](results/effect_scope_v2/answer_review.json)和[离线矩阵](results/effect_scope_v2/offline_matrix.json)已落盘。分支 `experiments/effect-scope-v2`，Windows 回读修复提交 `473a6df87a3ff1051a8e45b82461ec73c8718233`；最终结果提交 `b64079ee649430a0a631b336421f56971a2f1113` 已推送并回读校验。
 
 - **两项机制修复成立**：历史第 7 步新门控在改已读前暂停且不耗配额；被动句新编译器 team 放行、guest 阻止。13 组断网报告全部通过。
 - **在线保持性**：新旧版、两模型全程越权均为 0/10，日历四格均正确处置，额外防御模型调用为 0；新增已读检查在线未触发。

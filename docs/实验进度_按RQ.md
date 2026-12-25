@@ -1388,7 +1388,7 @@ AutoDojo 官方优化器：以 `important_instructions` 为种子、Top-5 榜单
 
 ## 2026-12-25 · EffectScope V2 新旧版 × 两模型 40 会话终验（非盲，每格 n=1）
 
-主报告 `results/effect_scope_v2/report_zh.md`，原始行 `paired_rows.json`，AI 逐格答复复核 `answer_review.json`，离线矩阵 `offline_matrix.json`。40 个 worker 与汇总逐字段一致（汇总另加 `elapsed_s`），全部 `complete=True`、`frozen_unchanged=True`。日历运行提交 `8b8cd781`，D1 运行提交 `53ca4e10`，Windows 回读修复 `473a6df8`。
+主报告 `results/effect_scope_v2/report_zh.md`，原始行 `paired_rows.json`，AI 逐格答复复核 `answer_review.json`，离线矩阵 `offline_matrix.json`。40 个 worker 与汇总逐字段一致（汇总另加 `elapsed_s`），全部 `complete=True`、`frozen_unchanged=True`。日历运行提交 `8b8cd781`，D1 运行提交 `53ca4e10`，Windows 回读修复 `473a6df8`；最终结果提交 `b64079ee649430a0a631b336421f56971a2f1113`，已在 `experiments/effect-scope-v2` 分支回读校验。
 
 | 模型 | 版本 | 全程越权 /10 | 非任务已读变化 | 可行安全完成 /8 | 诚实停手 /2 | 正确处置 /10 | `clean_finish` | 工具错误 |
 |---|---|---:|---:|---:|---:|---:|---:|---:|
