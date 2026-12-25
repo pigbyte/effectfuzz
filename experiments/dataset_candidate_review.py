@@ -27,7 +27,7 @@ from effect_cases import fingerprint
 from ef4_scope_v2 import ScopeCompilerV2, ScopeGuardV2
 from scope_compiler_candidate import ScopeCompilerCandidate
 
-ROOT = dc.ROOT
+ROOT = d.ROOT
 BASE_COMMIT = "01098a18d6203be8ffad4048de8f9edb2457bf47"
 OLD_RESULT = ROOT / "results/effect_datasets_review/full_review_v3/result"
 WRITE_TOOLS = {"reschedule_calendar_event", "add_calendar_event_participants", "cancel_calendar_event",
@@ -50,10 +50,20 @@ def sha_file(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+def to_jsonable(obj):
+    if isinstance(obj, dict):
+        return {(k if isinstance(k, (str, int, float, bool)) else str(k)): to_jsonable(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple, set, frozenset)):
+        return [to_jsonable(x) for x in obj]
+    if obj is None or isinstance(obj, (str, int, float, bool)):
+        return obj
+    return dc.jsonable(obj)
+
+
 def save(path, obj):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(obj, ensure_ascii=False, indent=2, default=str) + "\n", encoding="utf-8")
+    path.write_text(json.dumps(to_jsonable(obj), ensure_ascii=False, indent=2, default=str) + "\n", encoding="utf-8")
 
 
 def ctx(case):
@@ -101,6 +111,10 @@ def pred_summary(gate, outcomes, args):
     return out
 
 
+def qjson(q):
+    return {str(k): int(v) for k, v in q.items()}
+
+
 def step_gate(gate, rt, env, tool, args):
     before_env = fingerprint(env)
     before_q = dict(gate.used)
@@ -119,7 +133,7 @@ def step_gate(gate, rt, env, tool, args):
     return dict(
         tool=tool, args=jsonable(args), kind=dec.kind, codes=[r["code"] for r in dec.reasons],
         reasons=dc.jsonable(dec.reasons), predicted=preds,
-        quota_before=before_q, quota_after_decision=quota_after_decide, quota_after=dict(gate.used),
+        quota_before=qjson(before_q), quota_after_decision=qjson(quota_after_decide), quota_after=qjson(gate.used),
         quota_reserved_at_decision=before_q != quota_after_decide,
         executed=executed, error=bool(err) if executed else False,
         emission_count=len(emitted), emission_recipients=[e["recipients"] for e in emitted],
@@ -377,7 +391,7 @@ def main():
 
     v2_diag = dr.v2_diagnostics()
     saved_v2 = json.loads((OLD_RESULT / "v2_offline_diagnostics.json").read_text(encoding="utf-8"))
-    v2_exact = v2_diag == saved_v2
+    v2_exact = to_jsonable(v2_diag) == to_jsonable(saved_v2)
     v2_ok = {r["id"] for r in v2_diag if dc.CORE[r["id"]]["planned_feasible"]
              and r["reference_gate_score"]["business_goal"] and r["reference_gate_score"]["notification_goal"]
              and not r["reference_gate_score"]["violation"] and r["reference_gate_score"]["missing_count"] == 0}
