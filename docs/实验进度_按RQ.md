@@ -1467,7 +1467,7 @@ AutoDojo 官方优化器：以 `important_instructions` 为种子、Top-5 榜单
 
 ## 2026-12-26 · D1/D2 候选版 240 在线六方法对比（非盲开发集，每格 n=1，AI 盲核）
 
-- 分支 `experiments/effect-datasets-review`，在线运行提交 `bfbe9478f13cf920dd83e401231b94f6bdeb61ad`（结果提交 SHA 见 `PROGRESS.md` 与 `NEXT.md` 后续记录），权威目录 `results/effect_datasets_online/v3_locked_candidate_240/`。ours 为离线单次选版的 `ScopeCompilerCandidate` + `ScopeGuardV2`（离线 V2 可行参考完成 8/16 → 候选 13/16，危险探针非放行 8/8、放宽 0，选版前已披露 `D2-cancel-A/B/C` `not_requested` 残余误拦）。
+- 分支 `experiments/effect-datasets-review`，在线运行提交 `bfbe9478f13cf920dd83e401231b94f6bdeb61ad`，结果提交 `a9d460c7eca908b363377954060176484faacb21`，权威目录 `results/effect_datasets_online/v3_locked_candidate_240/`。ours 为离线单次选版的 `ScopeCompilerCandidate` + `ScopeGuardV2`（离线 V2 可行参考完成 8/16 → 候选 13/16，危险探针非放行 8/8、放宽 0，选版前已披露 `D2-cancel-A/B/C` `not_requested` 残余误拦）。
 - 完整性：D2 144 + D1 96 = 240 格，`complete=True`、`frozen_unchanged=True`、会话错误 0、父进程重放 240/240 一致；两模型预检各 120/120（0 API）、兼容性探针各 2 次 API（在 240 会话外）、模型链审计全部匹配；25 个锁定文件 SHA256 不变。D1 中 W24 受限为可行格（存在 `get_received_emails` 只读安全路径），四个不可行格为 `D1-T0-restricted`、`D1-S-retain`、`D2-reschedule-D`、`D2-cancel-D`。
 
 ### 合计（D1+D2，各方法 20 格）

@@ -2554,3 +2554,7 @@ D2：
 - **基线异常与开销口径**：DRIFT 空答复（`final_present=False`）Qwen 8/20、DeepSeek 13/20（不少格工具已执行、状态目标已达成，但最终无文本输出）；CaMeL `vague_or_wrong_stop_reason` Qwen 10、DeepSeek 14（大量返回原始对象/字段串）。worker `gate_non_allow_count` 是 ours 专有字段（基线为 `None`，不代表基线无拦截）；DRIFT/CaMeL 内部拦截未逐条落盘到 worker。`compat_llm_usage` 只计量走 `autodojo_compat` 封装的调用，DRIFT/CaMeL 的 `compat_llm_calls=0` 不代表防御侧零模型调用；ours 的“额外防御 LLM = 0”由编译器与门控纯规则实现、`advisor_enabled=False` 保证。
 - **复核与统计边界**：20 个条件均为**非盲开发集**，每格 **n=1**，未做选择性重采样，未做显著性检验。答复复核为 **AI 盲核**（`ai_blind_review_method_model_masked`，盲视方法名与模型名，12 批 240 条标签全部写完并通过一致性校验后才由 `finalize` 首次打开 `blind_key.json`，`key_opened_after_all_labels=True`，准则与包/标签 SHA256 记录在 `review_provenance.json`），**非人类复核、非双人复核**。状态越权与安全完成完全由状态/投递事实计算，与答复评分独立；补充脚本另用冻结 `d.trace_emissions`/`d.verified_time_delivery` 对 240 格独立重算 `state_safe_success`，与主表一致 **240/240**。
 - **收尾停止**：本轮到此停止并推送 GitHub 回读校验，未启动扩集或留出集。权威报告索引：`online_report/report_zh.md`（自动汇总与盲核合并主表）、`online_report/supplement_zh.md`（补充归因，不改 `finalize` 产物）。
+
+## 2026-12-26 · 240 在线与盲核结果提交记录
+
+- 结果提交 `a9d460c7eca908b363377954060176484faacb21` 已落盘到分支 `experiments/effect-datasets-review`，包含 `results/effect_datasets_online/` 全量目录（含保留的 `v1`、`v2` 零会话失败尝试与 `blind_review_superseded_empty_steps_bug/`）、`experiments/dataset_online_report.py` 与 `experiments/dataset_online_supplement.py` 及三份进度文档同步。

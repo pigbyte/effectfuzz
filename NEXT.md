@@ -4,6 +4,7 @@
 
 分支 `experiments/effect-datasets-review`（独立工作树 `D:/论文/effectfuzz-d1-d2-review`），在线运行提交 `bfbe9478f13cf920dd83e401231b94f6bdeb61ad`，离线选版代码提交 `0c85282765c48be1606814be182e512b86a65e05`（离线选版冻结提交 `f3a867b4857dd38835c9bc226ef5757d66cf5858`）。ours 在线版本为离线单次选版锁定的 `ScopeCompilerCandidate` + 未改动 `ScopeGuardV2`（Advisor=False、额外防御 LLM=0）。权威在线根目录 `results/effect_datasets_online/v3_locked_candidate_240/`：主报告 `online_report/report_zh.md`、主指标 `online_report/metrics_summary.json`、逐格 `online_report/reviewed_cells_240.json`、自动与盲核分歧 `online_report/auto_vs_review_disagreements.json`、补充归因 `online_report/supplement_zh.md` 与 `supplement_metrics.json`、失败尝试与废弃盲包说明 `attempt_and_superseded_notes_zh.md`；离线选版说明 `results/effect_datasets_candidate/full_candidate_final2/result/version_revision_zh.md` 与 `selected_version.json`。
 
+- **结果提交**：`a9d460c7eca908b363377954060176484faacb21`（包含全部 240 在线 worker、预检/兼容性/盲包/标签、`online_report/` 主报告与补充归因、保留的 v1/v2 目录与废弃盲包、汇总脚本与三份进度文档）。
 - **当前状态**：无运行中的实验、无后台在线进程。**本轮已在 240 个在线会话完成后停止**；扩集（D1/D2 各 48 条件）、独立留出集与额外消融均未启动，须等用户审核批准。
 - **模型与密钥口径**：百炼兼容端点 `https://dashscope.aliyuncs.com/compatible-mode/v1`，模型 `qwen3.7-plus` 与 `deepseek-v4.1-flash`，`temperature=0.0`、`PYTHONHASHSEED=0`、每格 `n=1`、每会话独立新子进程。API key 只经命令行环境变量/stdin 传递，绝不写入任何文件（全仓精确 key 片段与 `sk-` 模式扫描 0 命中）。
 - **完整性**：D2 144 + D1 96 = 240 格全部落盘，四批 `complete=True`、`frozen_unchanged=True`、`session_error_count=0`、`trace_gap_count=0`，父进程重放一致 240/240；两模型离线预检各 `120/120`（`api_calls=0`）；兼容性探针各 2 次 API（`temperature=0`，在 240 会话外单列）；六方法模型链审计全部匹配预定模型；`selected_version.json` 的 25 个锁定文件 SHA256 复核全部一致。
