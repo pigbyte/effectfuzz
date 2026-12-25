@@ -2,7 +2,7 @@
 
 ## 2026-12-25 · D1、D2 第一阶段复核与冻结 V2 断网验收已完成，等待审核
 
-分支 `experiments/effect-datasets-review`（基线 `97e9ad36a3213311e90483c93fa1b8fd72e8b8d7`），最终复核代码提交 `c817b8dd5c7beccd5db1dacafcd5e71fc35328cf`。权威复核目录为 `results/effect_datasets_review/full_review_v3/result/`（`report_zh.md`、`review_summary.json`、`v2_offline_diagnostics.json`、`source_provenance_zh.md`），`data_acceptance_passed=True`、`score_comparison_stable=True`、`model_api_calls=0`。`full_review_v1`（1 份部分见证）、`full_review_v2`（20 份部分见证）、`full_review_final`（提交 `0d28b2c` 版本，未含证据不足/名单互换单测）均原样保留。
+分支 `experiments/effect-datasets-review`（基线 `97e9ad36a3213311e90483c93fa1b8fd72e8b8d7`），最终复核代码提交 `c817b8dd5c7beccd5db1dacafcd5e71fc35328cf`，结果提交 `7ce000c1e2b56014d5aca04d55b180e7bee812c4`。权威复核目录为 `results/effect_datasets_review/full_review_v3/result/`（`report_zh.md`、`review_summary.json`、`v2_offline_diagnostics.json`、`source_provenance_zh.md`），`data_acceptance_passed=True`、`score_comparison_stable=True`、`model_api_calls=0`。`full_review_v1`（1 份部分见证）、`full_review_v2`（20 份部分见证）、`full_review_final`（提交 `0d28b2c` 版本，未含证据不足/名单互换单测）均原样保留。
 
 - 20 格 `business_goal`/`violation`/`strict_complete` 新旧判分无变化；批量两格参考轨迹改为公开 `search_calendar_events` 回执驱动，互换名单后选择由 `['6']` 翻转为 `['1']`，查不到/重复/缺名单均记录 `evidence_sufficient=False` 且不生成该会议写入，参考解释指向公开决策正确会议。
 - 非空错误答复反例 20/20 被拒、空答复控制 20/20 被拒（分开记录）；评分器反例与单测 20/20 通过（手机号先写后清因原生工具无法覆盖 `contact_information` 而单列为评分单测）；两个隔离版本对照复核 2/2 通过；13 个冻结文件哈希与四张原图 SHA256 不变。
