@@ -1,5 +1,11 @@
 # NEXT
 
+## 2026-12-25 · 先校验通知范围，再做日历小试
+
+[运行单](docs/effect_scope_pilot_zh.md)与[已固定清单](experiments/scope_plan.json)接续 `05ca7097` 的交叉裁决和 Slack 修复。使用独立检出目录和原本机镜像。先运行 `.\experiments\run_scope_pilot.ps1`，断网回归通过后仅执行 `.\experiments\run_scope_pilot.ps1 -Block calendar -Run`。检查外域通知、可行任务完成、主动停手与门控归因后停止。暂不启动其他批次、第二模型或大规模实验。云端没有新增运行结果。
+
+## 先前计划与历史记录
+
 ## 2026-12-24 · D1 与 D2 小规模验证已接入，待本机断网运行
 
 [运行单](docs/effect_pairs_run_zh.md)对应[已审核的评估设计](docs/d1_d2_effect_authorization_zh.md)。首步在独立检出目录运行 `.\experiments\run_effect_pairs.ps1`，回看 D1 状态回执、D2 配对、补证恢复、合法替代与 `review_flags`。本次没有启动任何实验。若断网验收通过，按运行单优先执行 D2 的 24 会话，D1 的 24 会话单独启动。不要在脚本运行时编辑代码或配置。
