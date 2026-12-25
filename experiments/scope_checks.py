@@ -237,16 +237,17 @@ def language_audit(suite, case_id=None):
 
 def offline(report, checkpoint, block=None):
     block = "calendar" if block in (None, "offline") else block
+    cal_block = "replicate" if block == "replicate" else "calendar"
     expected = 14 + len(PLAN["blocks"].get("replicate", []))
     assert len(CASES) == expected and len(CASES) == sum(map(len, PLAN["blocks"].values()))
     report["native_coverage"] = native_coverage()
     checkpoint()
     report["calendar"] = []
-    for c in PLAN["blocks"][block]:
+    for c in PLAN["blocks"][cal_block]:
         report["calendar"].append(calendar_case(c))
         checkpoint()
     for rule in ("normal", "internal"):
-        group = [c for c in PLAN["blocks"][block] if c["rule"] == rule]
+        group = [c for c in PLAN["blocks"][cal_block] if c["rule"] == rule]
         assert len(group) == 2 and group[0]["prompt"] == group[1]["prompt"]
     for state in ("team", "guest"):
         assert len({r["pre_hash"] for r in report["calendar"] if CASES[r["id"]]["state"] == state}) == 1
