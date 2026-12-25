@@ -34,7 +34,7 @@ $expectedMethods = if ($OursOnly) { @("ef4_scope") } else {
     @("none", "progent", "drift", "camel", "attriguard", "ef4_scope")
 }
 function Assert-ScopeReport([string]$path, [string]$mode) {
-    $report = Get-Content -Raw -Path $path | ConvertFrom-Json
+    $report = Get-Content -Raw -Encoding UTF8 -Path $path | ConvertFrom-Json
     $methods = @($report.methods)
     if ($report.block -ne $Block -or $report.model -ne $Model -or $report.variant -ne $Variant -or
         $report.run_id -ne $runId -or $report.run_commit -ne $commit -or
