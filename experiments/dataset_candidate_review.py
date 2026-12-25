@@ -372,7 +372,7 @@ def domain_exactness_check():
 
 def frozen_verification(out_dir):
     files = {rel: sha_file(ROOT / rel) for rel in CHAIN_FILES + GRAPH_PATHS}
-    host_check = json.loads((Path(out_dir).parent / "host_git_check.json").read_text(encoding="utf-8"))
+    host_check = json.loads((Path(out_dir).parent / "host_git_check.json").read_text(encoding="utf-8-sig"))
     graphs_ok = all(files[rel] == dc.PLAN["graph"]["sha256"][rel] for rel in GRAPH_PATHS)
     return dict(files=files, base_commit=BASE_COMMIT,
                 frozen_tracked_byte_identical_to_base=host_check["frozen_diff_empty"],
