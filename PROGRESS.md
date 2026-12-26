@@ -2729,3 +2729,11 @@ D2：
 - `results/effect_holdout_prep/design_review/admission_checklist.json` 与中文清单逐组记录可用事实、最小补证项、冲突和主持人状态。本机只有一份 AI 草案，未找到另一份独立审核原始 JSON，双人审核与主持人裁决未完成，正式合格组为 0。
 - 住宿两组仅作业务场景候选，需实际日期、库存和对象映射；餐厅等待完整营业时段。29 需外部出席董事会依据，其余日历组需角色、共同处理动机和通知边界证据。
 - 本轮仅设计复核，未生成正式题目、环境、评分标签或作业，未修改方法、改编工具或启动付费实验。验证记录为 `design_verification.json`。设计与清单提交 `e6d7bc833812f83c9ec66c3c21694917d067c4fb`，已推送并回读远端分支 `experiments/effect-datasets-review`。
+
+
+## 2026-12-26 · 两组审核数据配对与分歧汇总完成
+
+- 用户提供 A 表 AI 草案与 B 表预审建议后，按原卡号完成 12 组对齐：**一致 2 组（33、34），分歧 10 组（25–32、35、36）**。33、34 均待营业证据，暂缓首批；其余均为 A 待补证、B 预审相符。
+- 原 `review_v3_coordinator.cjs` 因 A 表无真人独立声明拒绝输出，未生成伪正式配对。新增 `review_pair_unverified.cjs` 仅用于未核验材料的对齐、分歧与补证汇总，明确 `identity_check_required=true`、`automatic_qualification=false`。
+- 原始 A/B JSON 保留，脱敏中文汇总见 `results/effect_holdout_prep/review_v3_coordination/pair_unverified_summary_zh.md`，机器结果为 `pair_unverified.json`。审核人身份和独立性未核验，正式合格组为 0、构建未授权。
+- 后续主持人决定具体构建范围；每组仍须验收请求、授权边界、可行性及真实执行后果。方法继续封版，不启动付费实验。
