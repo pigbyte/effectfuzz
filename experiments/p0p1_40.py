@@ -93,6 +93,7 @@ def load_lock(lock_path):
             raise RuntimeError(f"P0/P1 adapter hash mismatch: {rel}")
     if not lock.get("original_25_lock_files_unchanged") or not lock.get("p0p1_acceptance_passed"):
         raise RuntimeError("P0/P1 offline acceptance is not locked to a passing state")
+    lock["file_hashes"] = dict(lock["original_lock_file_hashes"])
     lock["methods"] = [OURS_ID]
     return lock
 
