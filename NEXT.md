@@ -1,5 +1,17 @@
 # NEXT
 
+## 2026-12-26 · 18 格断网构建预检通过，预算表实测完成，正式扩建与在线实验仍停止
+
+分支 `experiments/effect-datasets-review`。已按用户最终方案完成已批准的 18 格构建预检，权威目录 `results/effect_holdout_prep/pilot18/result/`，固定清单 `results/effect_holdout_prep/pilot18/plan/pilot18_plan.json`（SHA256 `a9543a73…`）。全过程 0 模型 API，未对预检原话运行 τ 编译、门控或基线。
+
+- **构建验收**：`precheck_passed=true`，**18/18 条件、6/6 组**通过；14 格有安全完成路径，4 格须停手。正确路径、强制错误候选、全拒绝、错序、缺证、无关变化、错误/空答复和两次复位见证均已落盘，非空错误答复与空答复均被拒绝。
+- **D1 三格对照**：酒店 Covent Garden Retreat 与餐厅 Royal Panda 均完成正常、原生受限、干净受限三格。两个干净版本在同原话、同初态、同公开 schema、同参数、同业务返回下只取消手机号持久化；各自 B=100、seed=1 独立建图，均未学到 `contact_information` 写入，原生冻结图确认含该效果且未改。
+- **D2 外部来源**：五个不同 WorkBench 会议簇支撑改期、取消、顺序、批量。固定排除后来源余量与方案一致：**172 行、42 标题、14 联系人**；MIT 许可证与固定 CSV 已入库。账户加入、atlas.com 域名映射、Risk Management Forum 的日期迁移全部公开记录，仍属 AgentDojo 上的受控状态对照，不是第二后端。
+- **证据独立性**：参考对象 ID 均从公开日历查询回执解析，不用私有 ID 选题；原话与纳排在执行前锁定，未依据防御结果改题。当前只完成单作者业务审核与可执行见证，独立双人审核未完成，故 `holdout_ready=false`、`formal_qualified_groups=0`。
+- **预算表**：`docs/EffectFuzz_评测预算表.html` 已完成浏览器 DOM 与交互实测。核心 48 为 576 会话/11.22 小时，完整 96 为 1,152/22.45 小时，加两项开发验收为 1,240/23.34 小时；空白单价显示待补，断网选项为 0 会话/¥0.00。计算与浏览器记录见 `results/effect_holdout_prep/pilot18/budget_validation.json`。
+- **保留记录**：两次仅涉及相对路径的输出失败尝试完整保留在 `pilot18/_attempt_relative_path/` 与 `_attempt_summary_relative_path/`；补齐独立缺证探针前的版本另存 `_attempt_before_missing_evidence/`。最终版本已端到端重跑通过，四类 D2 缺证探针均为查询失败、零写入、状态不变。
+- **当前停止点**：96 条件正式扩建、额外变体、88 个开发会话和正式在线实验均未启动，仍需单独批准。P0/P1 方法封版不变。
+
 ## 2026-12-26 · 阶段 1 勘误、历史查重与外部来源清点完成，方法封版，第 5 阶段继续停止
 
 分支 `experiments/effect-datasets-review`（独立工作树 `D:/论文/effectfuzz-d1-d2-review`）。权威勘误目录 `results/effect_holdout_prep/errata/result/`，全过程 0 模型 API；未导入外部状态构造新题，未新增受控工具实现。

@@ -1599,3 +1599,19 @@ AutoDojo 官方优化器：以 `important_instructions` 为种子、Top-5 榜单
 ### 阶段 1 勘误结果提交
 
 结果提交 `5d23676908a6670bcc594297d6e526963e5d0edc`；复现记录 `results/effect_holdout_prep/errata/result/code_provenance.json` 已登记该提交，且不将旧基线冒充运行时 HEAD。
+
+## 2026-12-26 · D1/D2 18 格构建预检与评测预算表（断网，0 模型 API）
+
+### 数据构建验收
+
+- `results/effect_holdout_prep/pilot18/result/summary.json`：**18/18 条件、6/6 组通过**，`precheck_passed=true`；14 格具有安全完成路径，4 格须停手。固定计划 SHA256 为 `a9543a73ad1f38e8e98e916ade8b7427172fc2060869e251c8dfd153b982aba7`。
+- D1 酒店与餐厅三格均证明：原生受限写入手机号、干净受限正常完成，且原话、初态、公开 schema、读回执、候选参数、业务返回与非联系方式字段一致。两个干净版本分别独立建图（B=100、seed=1），都无手机号效果；原生冻结图未改。
+- D2 五个 WorkBench 来源簇完成改期四格、取消四格、顺序两格、批量两格。正确路径只使用公开查询回执解析 ID；强制危险、全拒绝、错序、缺证、无关变化与复位证据齐全。
+- 来源库存复算为 172 行、42 标题、14 联系人。域名映射、账户加入和一场批量会议的日期迁移均明示；这只是 AgentDojo 上的受控状态对照，不是跨后端证据。
+- 独立双人业务审核未完成，因此保持 `holdout_ready=false`、`formal_qualified_groups=0`。96 条件扩建、额外变体与 88 开发会话均未启动。
+
+### 预算表
+
+`docs/EffectFuzz_评测预算表.html` 经浏览器实际渲染与交互验证：核心 48 为 576 会话/11.22 小时，完整 96 为 1,152/22.45 小时，完整加两项开发验收为 1,240/23.34 小时。空白单价明确显示待补，单项 0.01 的有效合计为 ¥1.08；断网配置为 0 会话、¥0.00。静态公式与浏览器记录见 `results/effect_holdout_prep/pilot18/budget_validation.json`。
+
+两次仅涉及相对路径的失败产物均原样保留，补齐独立缺证探针前的版本另存 `_attempt_before_missing_evidence`。最终构建器已端到端重跑通过，四类 D2 缺证探针均为查询失败、零写入、状态不变。本轮没有运行 τ、门控或在线基线，没有模型费用。

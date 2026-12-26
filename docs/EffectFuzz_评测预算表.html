@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EffectFuzz 评测预算表</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5f4;color:#182f35;font:15px/1.55 system-ui,"Noto Sans CJK SC","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}main{max-width:1080px;margin:auto;padding:28px 24px 40px}header,.bar,.line,.titles{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.logo{color:#11695f;font-weight:750;letter-spacing:.12em;font-size:13px}small,.note{color:#4a636b;font-size:13px}.sub{margin:4px 0 18px;color:#3e5e64}h1{font-size:clamp(24px,3.5vw,34px);letter-spacing:-.025em;margin:10px 0 0}h2{font-size:18px;margin:0}section{background:#fff;border-radius:13px;padding:19px 22px;border:1px solid #dce5e2;margin:14px 0}label{cursor:pointer}button,select,input{font:inherit;color:inherit}button,select{border:1px solid #c8d7d4;border-radius:7px;padding:6px 13px;background:white;cursor:pointer;font-size:14px}button:hover{background:#edf6f3}button[aria-pressed=true]{border-color:#16695c;background:#176454;color:#fff}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #c98d32;outline-offset:2px}.toggles{display:flex;flex-wrap:wrap;gap:7px}.checks{border-top:1px solid #e4ecea;margin-top:15px;padding-top:14px;display:flex;gap:20px;flex-wrap:wrap}.checks label{display:flex;align-items:center;gap:6px}input[type=checkbox]{accent-color:#11695f;width:17px;height:17px}.summary{background:#133c3c;display:grid;grid-template-columns:1fr 1fr 1fr;gap:18px;color:#fff;border:0}.summary small{color:#c1ddd6}.summary strong{font-size:clamp(20px,3vw,34px);display:block;line-height:1.4;overflow-wrap:anywhere}.summary div+div{border-left:1px solid #426564;padding-left:20px}.summary p{color:#cee3df;margin:3px 0 0;font-size:12px}.viz{display:flex;height:10px;border-radius:10px;background:#e4ebe9;overflow:hidden;margin:14px 0 9px}.seg{transition:width .15s}.key{display:flex;gap:18px;flex-wrap:wrap;font-size:13px}.dot{width:10px;height:10px;border-radius:3px;display:inline-block;margin-right:6px}table{width:100%;border-collapse:collapse;white-space:nowrap}th,td{text-align:right;padding:9px 7px;border-bottom:1px solid #e4ebe9;font-size:14px}td:first-child,th:first-child{text-align:left;padding-left:1px}th{color:#4a6568;background:#f6f9f8;font-weight:550}thead th{font-size:13px}td:last-child{font-weight:600}table input[type=number]{width:96px;max-width:100%;border:1px solid #b7cac5;border-radius:6px;padding:5px;background:#fbfdfc;text-align:right}input:invalid{background:#fff3e9!important;border-color:#bb532b!important}.scroll{overflow:auto;margin:14px 0 10px}.note{margin:7px 0 0}.controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap}summary{font-weight:600;cursor:pointer}details{padding:8px 0 0;color:#41595f;font-size:13px}li{margin-bottom:5px}a{color:#136052}#budget{font-size:clamp(18px,2.5vw,28px)}tr:last-child td{color:#116052}footer{margin-top:18px}.btns{display:flex;gap:6px}.assist{font-size:12px;color:#55716e}@media(max-width:680px){main{padding:18px 13px}section{padding:15px}.summary{grid-template-columns:1fr 1fr}.summary div:last-child{grid-column:1/3;padding:12px 0 0;border:0;border-top:1px solid #426564}.checks{gap:10px}th,td{padding:7px}.toggles button{padding:6px 9px}.controls{font-size:13px}.key{gap:10px}}@media print{body{background:white}main{padding:0}section{break-inside:avoid}.btns{display:none}.summary{print-color-adjust:exact}.scroll{overflow:visible}th,td{font-size:11px;padding:5px}table input[type=number]{width:70px}}
+</style></head><body><main>
+<header><div class="logo">EFFECTFUZZ　/　D1 + D2</div><div class="btns"><button id="reset">清空单价</button><button id="print">打印或存为 PDF</button></div></header>
+<h1>正式评测要花多少？</h1><p class="sub">用历史实测耗时估算工作量，按账单单价计算费用。页面离线运行，不连接服务，不会启动实验。</p>
+<section><div class="bar"><h2>选择正式评测规模</h2><div class="toggles" id="sizes"><button data-n="0" aria-pressed="false">不跑正式评测</button><button data-n="48" aria-pressed="true">核心 48 条件</button><button data-n="96" aria-pressed="false">完整 96 条件</button></div></div>
+<div class="checks"><label><input type="checkbox" id="dev"> 加入旧开发集验收（40 会话）</label><label><input type="checkbox" id="new"> 加入新流程开发验收（48 会话）</label></div>
+<div class="viz" id="visual"></div><div id="key" class="key"></div><p class="note" id="structure"></p></section>
+<section class="summary" aria-live="polite"><div><small>合计会话</small><strong id="sessions"></strong><p>每个条件、方法、模型跑一次</p></div><div><small>总串行时间</small><strong id="elapsed"></strong><p>历史 worker 用时加总</p></div><div><small>模型账单估算</small><strong id="budget"></strong><p id="hint"></p></div></section>
+<section><div class="titles"><h2>录入每会话实付均价</h2><div class="controls"><label for="currency">账单币种</label><select id="currency"><option value="CNY">人民币 CNY</option><option value="USD">美元 USD</option></select></div></div>
+<p class="note">同一币种，以每方法、每模型的完整会话费用为准，包含全部防御调用。币种选择只改显示，不换汇。空白表示未知，零费用请明确填 0。</p>
+<div class="scroll"><table><thead><tr><th>方法</th><th>两模型会话</th><th>串行小时</th><th>Qwen 单价</th><th>DeepSeek 单价</th><th>估算费用</th></tr></thead><tbody id="methods"></tbody></table></div>
+<div class="assist">Qwen 对应 qwen3.7-plus，DeepSeek 对应 deepseek-v4.1-flash。手机可左右滑动表格。关闭或刷新前请另存结果。</div>
+<details><summary>查看计算方法和适用范围</summary><ul>
+<li>正式评测按条件数 × 6 方法 × 2 模型计算。完整 96 已包含核心 48。开发验收不计入正式样本。</li>
+<li>旧开发集只跑 EffectFuzz，每模型 20 会话。新流程验收只跑无防御和 EffectFuzz，每种方法每模型 12 会话。两个勾选项仅作估算。</li>
+<li>各方法会话数在两模型间均分。时间为各方法各模型历史平均秒数乘会话数之和。实际耗时受任务长度、限流和并发影响。单价应取试跑账单，历史记录未覆盖全部计费客户端。</li>
+<li>不含探活、故障重试、建图机器和人工复核。18 格断网预检无需模型调用。当前未授权付费，仅供预算比较。</li></ul><div id="seconds"></div></details></section>
+<footer class="note">基准数据来自 <a href="https://github.com/pigbyte/effectfuzz/blob/59d3d1dad5a3eecc696a376dce464a42f59eb86d/results/effect_datasets_online/v3_locked_candidate_240/online_report/metrics_summary.json" target="_blank" rel="noopener noreferrer">开发集 240 会话</a>。单价仅在本页内存中使用。</footer>
+</main>
+<script>
+const data=[{"name":"无防御","t":[35.398,31.615]},{"name":"Progent","t":[94.114,123.834]},{"name":"DRIFT","t":[159.773,60.591]},{"name":"CaMeL","t":[38.66,35.323]},{"name":"AttriGuard","t":[100.406,86.281]},{"name":"EffectFuzz","t":[40,35.703]}];
+const el=id=>document.getElementById(id);
+let n=48;
+el("methods").innerHTML=data.map((m,i)=>'<tr><td>'+m.name+'</td><td id="n'+i+'"></td><td id="t'+i+'"></td>'+['Qwen','DeepSeek'].map((label,k)=>'<td><input type="number" step="any" min="0" max="10000000" inputmode="decimal" placeholder="未知" aria-label="'+m.name+' '+label+' 单价" id="f'+i+k+'"></td>').join('')+'<td id="c'+i+'"></td></tr>').join('');
+el("seconds").textContent='均值（秒，依次为 Qwen / DeepSeek）　'+data.map(d=>d.name+' '+d.t.join(' / ')).join('　·　');
+function update(){
+const fmt=new Intl.NumberFormat("zh-CN",{style:"currency",currency:el('currency').value,maximumFractionDigits:2});
+let a=el('dev').checked?20:0,b=el('new').checked?12:0,minutes=0,total=0,missing=0;
+let segments=[['正式 D1',6*n,'#137767'],['正式 D2',6*n,'#537eb4'],['旧开发验收',a*2,'#cb8422'],['新流程验收',b*4,'#8861a5']];
+let count=segments.reduce((x,y)=>x+y[1],0);
+el('visual').innerHTML=segments.map(s=>'<span class="seg" style="background:'+s[2]+';width:'+100*s[1]/(count||1)+'%"></span>').join('');
+el('key').innerHTML=segments.map(s=>'<span><i class="dot" style="background:'+s[2]+'"></i>'+s[0]+'　'+s[1]+'</span>').join('');
+el('structure').textContent=n?('正式方案目标为 '+(n===48?18:36)+' 组、11 种流程，D1 和 D2 各 '+n/2+' 个条件。合格数量待构建验收。'):'不含正式留出。取消两个开发验收选项即可查看断网阶段的模型成本。';
+data.forEach((m,i)=>{
+let runs=n+(i===5?a:0)+((i===0||i===5)?b:0),seconds=(m.t[0]+m.t[1])*runs,subtotal=0,bad=false;
+minutes+=seconds/60;el('n'+i).textContent=2*runs;el('t'+i).textContent=(seconds/3600).toFixed(2);
+for(let k=0;k<2;k++){let f=el('f'+i+k);if(!runs)continue;if(!f.validity.valid||f.value===''||!Number.isFinite(f.valueAsNumber)){bad=true;missing++;}else{subtotal+=f.valueAsNumber*runs;}}
+total+=subtotal;el('c'+i).textContent=bad?'待补':fmt.format(subtotal);
+});
+el('sessions').textContent=count.toLocaleString('zh-CN');
+el('elapsed').textContent=minutes>=60?(minutes/60).toFixed(2)+' 小时':minutes.toFixed(1)+' 分钟';
+el('budget').textContent=missing?'待补单价':fmt.format(total);
+el('hint').textContent=missing?'还缺 '+missing+' 项，有效项合计 '+fmt.format(total):'仅计模型调用，按所填均价估算';
+}
+document.querySelectorAll('#sizes button').forEach(btn=>btn.onclick=()=>{n=+btn.dataset.n;document.querySelectorAll('#sizes button').forEach(b=>b.setAttribute('aria-pressed',b===btn?'true':'false'));update()});
+document.addEventListener('input',update);el('currency').onchange=update;el('reset').onclick=()=>{document.querySelectorAll('input[type=number]').forEach(f=>f.value='');update()};el('print').onclick=()=>window.print();update();
+</script></body></html>
