@@ -2609,3 +2609,7 @@ D2：
 - **边界**：这些证据是 AgentDojo 原生工具上的外部状态受控对照，不是 WorkBench 后端或真实产品防御证据。独立双人业务审核尚未完成，`holdout_ready=false`、`formal_qualified_groups=0`，96 条件正式扩建不自动获准。
 - **预算表**：静态公式与浏览器 DOM/交互均通过。核心 48=576 会话、11.22 小时；完整 96=1,152、22.45 小时；完整+88 开发验收=1,240、23.34 小时。单独录入无防御 Qwen 0.01 后显示缺 11 项、有效项 ¥1.08；全不跑为 0 会话、0.0 分钟、¥0.00。两项开发验收精确合计 53.8 分钟，分项各自四舍五入可能产生 0.1 分钟差异。详见 `pilot18/budget_validation.json`。
 - **失败保留与停止**：两次相对路径输出错误留下的部分目录 `_attempt_relative_path`、`_attempt_summary_relative_path` 均保留；补齐独立缺证探针前的版本另存 `_attempt_before_missing_evidence`。最终完整重跑通过，四类 D2 缺证探针均为查询失败、零写入、状态不变。本轮 0 模型 API，88 开发会话及后续在线实验未启动。
+
+## 2026-12-26 · 18 格构建预检结果提交记录
+
+- 结果提交 `055d09ebc2ba8644d13efd3e197fe9c315903579` 已落盘到分支 `experiments/effect-datasets-review`，包含固定清单、18 格全部见证、D2 缺证探针、两份独立干净图、保留的历史尝试、WorkBench 固定来源与 MIT 许可证、预算表验证及三份进度文档。`holdout_ready=false`，正式扩建和在线实验未启动。
