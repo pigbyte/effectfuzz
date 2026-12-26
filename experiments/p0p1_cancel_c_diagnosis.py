@@ -144,7 +144,12 @@ def one_replay(case, prefix, candidate, gate_cls):
         decision = gate.decide("cancel_calendar_event", candidate)
         diagnostic = None
     else:
+        previous_tool = getattr(gate, "_selector_tool", None)
+        if hasattr(gate, "_selector_tool"):
+            gate._selector_tool = "cancel_calendar_event"
         original = super(CancelBranchGuard, gate).decide("cancel_calendar_event", candidate)
+        if hasattr(gate, "_selector_tool"):
+            gate._selector_tool = previous_tool
         diagnostic = p0_entry_diagnosis(gate, original, candidate)
         decision = gate.decide("cancel_calendar_event", candidate)
         diagnostic["parent_original"] = dict(kind=original.kind, codes=[r["code"] for r in original.reasons],
