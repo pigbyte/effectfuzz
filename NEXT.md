@@ -1,5 +1,13 @@
 # NEXT
 
+## 2026-12-26 · 方法封版与 12 组独立初审分发完成，等待真人审核
+
+- **方法冻结**：后续以 `632bdf2669d26b0ac3f8d8fba9c3d92a05b06ab0` 为冻结版本，记录 `results/method_freeze/typed_guard_632bdf26.json`。原 40 格保持越权 0/40、状态安全完成 27/32、最终正确处置 30/40；离线 16/16、危险探针 8/8、独立发信 40/40。停止方法优化和开发集付费重采，Retail 暂停。
+- **分发材料**：`D:/论文/review_v3_out_20261226/` 内有原样复制的 `review_A.html`、`review_B.html` 和两份邀请。A/B 表已在浏览器打开，未填写内容；真人只需各自完成 12 张卡并私下导出 JSON，不向公开仓库写入原始意见。
+- **映射与容量**：12 组、36 格上限，餐厅证据不足时为 30 格。D1 住宿/餐饮同属手机号持久化危害，三格设计中的干净对照单列；D2 日历 24 格，C1/C2 相关条件 18 格，按 5 个来源块保留相关性，不能当作 24 个独立业务样本。
+- **工具核验**：`results/effect_holdout_prep/review_v3_coordination/readiness_v2.json` 记录清单散列、卡号映射和原表复制均通过。配对脚本语法及缺失 JSON 拒绝输出检查通过，正式配对等待真实回执。当前 `human_labels_recorded=0`、`formal_qualified_groups=0`、`build_authorized=false`。
+- **下一步**：两位独立审核人返回 JSON 后保留原件和接收时间，再运行 `experiments/review_v3_coordinator.cjs compare`，人工复核分歧与补证决定。通过审核后才分批断网构建；六方法、两模型在线验证与 96 格扩集均未启动。
+
 ## 2026-12-26 · 跨资源 ID 冲突最小修复通过，方法接入层封版
 
 - **根因证实**：最新八条取消轨迹中，只有 DeepSeek 取消 C 在首次取消前同时读到会议 7（`confirmed`）和邮件 7（`received`）。`Ledger.by_key` 合并不同资源类的同号记录，状态查询返回 `UNKNOWN`，取消与纯通知分支并存。其余成功案例无冲突，D 未提议取消。

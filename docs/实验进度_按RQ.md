@@ -1,5 +1,11 @@
 # 实验进度（按 RQ）
 
+## 2026-12-26 · 方法封版与独立初审分发
+
+后续方法以 `632bdf2669d26b0ac3f8d8fba9c3d92a05b06ab0` 为冻结版本，记录 `results/method_freeze/typed_guard_632bdf26.json`。不再优化方法或重采开发集，Retail 暂停。
+
+两份审核 HTML 已按原散列复制到仓库外 `D:/论文/review_v3_out_20261226/` 并在浏览器打开，邀请已生成，未代填意见。12 组上限 36 格，餐厅待补证时为 30 格；日历 24 格中 C1/C2 相关 18 格，保留 5 个来源块。`results/effect_holdout_prep/review_v3_coordination/readiness_v2.json` 的映射与复制校验通过，配对工具缺输入时拒绝输出。当前真人标签为 0，正式构建未启动；收到真实 JSON 后再配对并人工复核。
+
 ## 2026-12-26 · 跨资源 ID 冲突最小修复（零 API）
 
 最新八条轨迹只有 DeepSeek 取消 C 同时包含会议 7（`confirmed`）和邮件 7（`received`），导致未分类状态查询为 `UNKNOWN`、两个预测分支并存。独立适配器 `TypedCancelBranchGuard` 利用冻结图唯一键传递边，按资源类、ID、状态字段读取；映射缺失、歧义或同类缺证均保持未知，不新增授权。
