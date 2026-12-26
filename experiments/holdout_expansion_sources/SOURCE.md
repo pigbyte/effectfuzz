@@ -30,7 +30,7 @@
 
 - 数据包：https://s3.us-west-2.amazonaws.com/appworld.dev/data-0.2.0.bundle
 - SHA256：`c9299e6cafe92bce4592a3c117c047c973d1554a667c21dd81537e78ab2f532e`。
-- 许可：Apache 2.0；受保护部分及其衍生物公开再分发必须保持加密。
+- 许可：Apache 2.0；上游 Release Disclaimer 明确要求不要在线明文发布解包或衍生的代码与数据。
 - 非空记录：Gmail 256 个任务、89 位主管；Venmo 110 个任务、58 位主管；FileSystem 202 个任务、88 位主管。
-- 可用业务：多账户邮件、文件与协作记录、Venmo 付款及房租调整通知。候选分配见 `results/effect_holdout_prep/expansion_sources_v2/candidate_sources.json`。
-- 发布边界：原始数据库与 ground truth 不上传，只保留上游定位、公开任务 ID、指令、审核计数和改编说明。
+- 可用业务：多账户邮件、文件与协作记录、Venmo 付款及房租调整通知。证据分层候选见 `results/effect_holdout_prep/expansion_sources_v3/candidate_sources.json`。
+- 发布边界：仅保留上游定位、AppWorld 任务 ID、聚合计数和改编说明。当前版本不发布提取的指令、主管标识、原始数据库或 ground truth；历史提交不改写。

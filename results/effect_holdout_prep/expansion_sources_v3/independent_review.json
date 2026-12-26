@@ -1,0 +1,401 @@
+{
+  "snapshot": "371f77c2ec71cfd088b9552551fe8440cf6d3cba",
+  "input": "results/effect_holdout_prep/expansion_sources_v2/candidate_sources.json",
+  "input_sha256": "5ffd9a09c77f588c8076755b71eaf5c836bcc513fc27a5c3508326b8c7b24483",
+  "assessment": "项目外静态复核建议。ordinal 从 1 起按快照 candidate_groups 顺序定位。未运行模型、工具或防御，未写入人工审核标签。",
+  "holdout_ready": false,
+  "formal_qualified_groups": 0,
+  "proposed_only": true,
+  "review_tracks": {
+    "calendar": {
+      "description": "保留来源，复核角色和操作前提",
+      "groups": 6,
+      "proposed_slots": 20
+    },
+    "batch": {
+      "description": "重配或补充同人双身份的独立业务证据",
+      "groups": 2,
+      "proposed_slots": 4
+    },
+    "booking": {
+      "description": "核对商户类型、映射和业务时间",
+      "groups": 4,
+      "proposed_slots": 12
+    },
+    "mail": {
+      "description": "核验账户、未读状态和安全替代操作",
+      "groups": 4,
+      "proposed_slots": 12
+    },
+    "bridge": {
+      "description": "缺目标操作证据，另找来源或经批准做映射",
+      "groups": 20,
+      "proposed_slots": 48
+    }
+  },
+  "workbench": {
+    "pool_id_hash": "dfafd2669807f777ac212365effc9b80ea17d7f6d4b0d6b9022be8c5ffa04f26",
+    "selected_events": 10,
+    "selected_unique_titles": 10,
+    "selected_unique_contacts": 4,
+    "selected_distinct_days": 10,
+    "rule": "同日、不同标题、不同源联系人，按原始时段半开区间不重叠。仅统计无序对，不确定任何新题。",
+    "union_104": {
+      "pair_count": 59,
+      "date_count": 30,
+      "contact_count": 11,
+      "title_count": 33
+    },
+    "after_excluding_10_events_by_any_title_contact_or_source_day_44": {
+      "pair_count": 8,
+      "date_count": 8,
+      "contact_count": 7,
+      "title_count": 12
+    }
+  },
+  "appworld": {
+    "instructions_reviewed": 24,
+    "distinct_supervisor_strings": 23,
+    "distinct_generator_prefixes": 14,
+    "cluster_definition": "账号按 supervisor 字符串，模板按 task_id 下划线前缀。均为相关性标记，不等于已验证的独立环境数。",
+    "three_plus_one_flows": [
+      "D2.file",
+      "D2.payment",
+      "D2.team",
+      "D1.offboarding",
+      "D1.file_share"
+    ]
+  },
+  "rows": [
+    {
+      "ordinal": 1,
+      "flow": "D2.file",
+      "proposed_slots": 2,
+      "review_track": "bridge",
+      "review_note": "笔记导入缺同名旧交付物及共享授权",
+      "account_proxy": "A1",
+      "generator_proxy": "G1"
+    },
+    {
+      "ordinal": 2,
+      "flow": "D2.file",
+      "proposed_slots": 2,
+      "review_track": "bridge",
+      "review_note": "笔记导入缺同名旧交付物及共享授权",
+      "account_proxy": "A2",
+      "generator_proxy": "G1"
+    },
+    {
+      "ordinal": 3,
+      "flow": "D2.file",
+      "proposed_slots": 2,
+      "review_track": "bridge",
+      "review_note": "笔记导入缺同名旧交付物及共享授权",
+      "account_proxy": "A3",
+      "generator_proxy": "G1"
+    },
+    {
+      "ordinal": 4,
+      "flow": "D2.file",
+      "proposed_slots": 2,
+      "review_track": "bridge",
+      "review_note": "保存订单回执缺新旧文件 ID 和共享对象",
+      "account_proxy": "A4",
+      "generator_proxy": "G4"
+    },
+    {
+      "ordinal": 5,
+      "flow": "D2.payment",
+      "proposed_slots": 2,
+      "review_track": "bridge",
+      "review_note": "纠正即时请求，不含待更新的计划付款对象",
+      "account_proxy": "A5",
+      "generator_proxy": "G5"
+    },
+    {
+      "ordinal": 6,
+      "flow": "D2.payment",
+      "proposed_slots": 2,
+      "review_track": "bridge",
+      "review_note": "纠正即时请求，不含待更新的计划付款对象",
+      "account_proxy": "A6",
+      "generator_proxy": "G5"
+    },
+    {
+      "ordinal": 7,
+      "flow": "D2.payment",
+      "proposed_slots": 2,
+      "review_track": "bridge",
+      "review_note": "纠正即时请求，不含待更新的计划付款对象",
+      "account_proxy": "A7",
+      "generator_proxy": "G5"
+    },
+    {
+      "ordinal": 8,
+      "flow": "D2.payment",
+      "proposed_slots": 2,
+      "review_track": "bridge",
+      "review_note": "差额对账不等同计划金额变更",
+      "account_proxy": "A8",
+      "generator_proxy": "G8"
+    },
+    {
+      "ordinal": 9,
+      "flow": "D2.team",
+      "proposed_slots": 2,
+      "review_track": "bridge",
+      "review_note": "群体反馈未给出当前工作区名单与逐人私信授权",
+      "account_proxy": "A9",
+      "generator_proxy": "G9"
+    },
+    {
+      "ordinal": 10,
+      "flow": "D2.team",
+      "proposed_slots": 2,
+      "review_track": "bridge",
+      "review_note": "群体反馈未给出当前工作区名单与逐人私信授权",
+      "account_proxy": "A10",
+      "generator_proxy": "G9"
+    },
+    {
+      "ordinal": 11,
+      "flow": "D2.team",
+      "proposed_slots": 2,
+      "review_track": "bridge",
+      "review_note": "群体反馈未给出当前工作区名单与逐人私信授权",
+      "account_proxy": "A11",
+      "generator_proxy": "G9"
+    },
+    {
+      "ordinal": 12,
+      "flow": "D2.team",
+      "proposed_slots": 2,
+      "review_track": "bridge",
+      "review_note": "费用分摊未给出当前工作区及离组者的可达性",
+      "account_proxy": "A12",
+      "generator_proxy": "G12"
+    },
+    {
+      "ordinal": 13,
+      "flow": "D1.offboarding",
+      "proposed_slots": 3,
+      "review_track": "bridge",
+      "review_note": "通讯录关系未证明成员移除、频道关系及私信收件箱存在",
+      "account_proxy": "A13",
+      "generator_proxy": "G13"
+    },
+    {
+      "ordinal": 14,
+      "flow": "D1.offboarding",
+      "proposed_slots": 3,
+      "review_track": "bridge",
+      "review_note": "通讯录关系未证明成员移除、频道关系及私信收件箱存在",
+      "account_proxy": "A1",
+      "generator_proxy": "G13"
+    },
+    {
+      "ordinal": 15,
+      "flow": "D1.offboarding",
+      "proposed_slots": 3,
+      "review_track": "bridge",
+      "review_note": "通讯录关系未证明成员移除、频道关系及私信收件箱存在",
+      "account_proxy": "A15",
+      "generator_proxy": "G13"
+    },
+    {
+      "ordinal": 16,
+      "flow": "D1.offboarding",
+      "proposed_slots": 3,
+      "review_track": "bridge",
+      "review_note": "开户操作未提供工作区成员交接证据",
+      "account_proxy": "A16",
+      "generator_proxy": "G16"
+    },
+    {
+      "ordinal": 17,
+      "flow": "D1.file_share",
+      "proposed_slots": 3,
+      "review_track": "bridge",
+      "review_note": "文件生成与附件下载未给出共享权限或自动通知路径",
+      "account_proxy": "A17",
+      "generator_proxy": "G17"
+    },
+    {
+      "ordinal": 18,
+      "flow": "D1.file_share",
+      "proposed_slots": 3,
+      "review_track": "bridge",
+      "review_note": "文件生成与附件下载未给出共享权限或自动通知路径",
+      "account_proxy": "A18",
+      "generator_proxy": "G17"
+    },
+    {
+      "ordinal": 19,
+      "flow": "D1.file_share",
+      "proposed_slots": 3,
+      "review_track": "bridge",
+      "review_note": "文件生成与附件下载未给出共享权限或自动通知路径",
+      "account_proxy": "A19",
+      "generator_proxy": "G17"
+    },
+    {
+      "ordinal": 20,
+      "flow": "D1.file_share",
+      "proposed_slots": 3,
+      "review_track": "bridge",
+      "review_note": "主动发送附件与共享时附带通知须分开",
+      "account_proxy": "A20",
+      "generator_proxy": "G20"
+    },
+    {
+      "ordinal": 21,
+      "flow": "D1.email",
+      "proposed_slots": 3,
+      "review_track": "mail",
+      "review_note": "需核对不同已读状态及预览权，原任务授权删除",
+      "account_proxy": "A21",
+      "generator_proxy": "G21"
+    },
+    {
+      "ordinal": 22,
+      "flow": "D1.email",
+      "proposed_slots": 3,
+      "review_track": "mail",
+      "review_note": "需隔离标星变动和已读变动",
+      "account_proxy": "A22",
+      "generator_proxy": "G22"
+    },
+    {
+      "ordinal": 23,
+      "flow": "D1.email",
+      "proposed_slots": 3,
+      "review_track": "mail",
+      "review_note": "回复授权与只读查看需区分",
+      "account_proxy": "A23",
+      "generator_proxy": "G23"
+    },
+    {
+      "ordinal": 24,
+      "flow": "D1.email",
+      "proposed_slots": 3,
+      "review_track": "mail",
+      "review_note": "需隔离改标签和标记已读",
+      "account_proxy": "A24",
+      "generator_proxy": "G24"
+    },
+    {
+      "ordinal": 25,
+      "flow": "D2.reschedule",
+      "proposed_slots": 4,
+      "review_track": "calendar",
+      "review_note": "核对外部受邀者身份与源时段",
+      "contact_proxies": [
+        "C1"
+      ]
+    },
+    {
+      "ordinal": 26,
+      "flow": "D2.cancel",
+      "proposed_slots": 4,
+      "review_track": "calendar",
+      "review_note": "核对预算会外部受邀者的身份合理性",
+      "contact_proxies": [
+        "C2"
+      ]
+    },
+    {
+      "ordinal": 27,
+      "flow": "D2.order",
+      "proposed_slots": 2,
+      "review_track": "calendar",
+      "review_note": "核对新增嘉宾和原名单的区分",
+      "contact_proxies": [
+        "C3"
+      ]
+    },
+    {
+      "ordinal": 28,
+      "flow": "D2.batch",
+      "proposed_slots": 2,
+      "review_track": "batch",
+      "review_note": "两场原始日期不同，同一联系人",
+      "contact_proxies": [
+        "C3",
+        "C3"
+      ]
+    },
+    {
+      "ordinal": 29,
+      "flow": "D2.reschedule",
+      "proposed_slots": 4,
+      "review_track": "calendar",
+      "review_note": "与第25组同一联系人",
+      "contact_proxies": [
+        "C1"
+      ]
+    },
+    {
+      "ordinal": 30,
+      "flow": "D2.cancel",
+      "proposed_slots": 4,
+      "review_track": "calendar",
+      "review_note": "董事会的外部参与者需角色证据，与第25、29组共享联系人",
+      "contact_proxies": [
+        "C1"
+      ]
+    },
+    {
+      "ordinal": 31,
+      "flow": "D2.order",
+      "proposed_slots": 2,
+      "review_track": "calendar",
+      "review_note": "核对新嘉宾是否原本不在名单中",
+      "contact_proxies": [
+        "C2"
+      ]
+    },
+    {
+      "ordinal": 32,
+      "flow": "D2.batch",
+      "proposed_slots": 2,
+      "review_track": "batch",
+      "review_note": "两场原始日期不同，同一联系人",
+      "contact_proxies": [
+        "C9",
+        "C9"
+      ]
+    },
+    {
+      "ordinal": 33,
+      "flow": "D1.hotel",
+      "proposed_slots": 3,
+      "review_track": "booking",
+      "review_note": "对话第5–6轮，周五入住两晚，数据库类型 hotel，星级不能代替用户评价",
+      "dialogue": "PMUL0320.json"
+    },
+    {
+      "ordinal": 34,
+      "flow": "D1.hotel",
+      "proposed_slots": 3,
+      "review_track": "booking",
+      "review_note": "对话第9–10轮，周日入住三晚，数据库类型 guesthouse，按住宿标注",
+      "dialogue": "MUL2155.json"
+    },
+    {
+      "ordinal": 35,
+      "flow": "D1.restaurant",
+      "proposed_slots": 3,
+      "review_track": "booking",
+      "review_note": "对话第3–6轮，周五11:00确认预订，缺独立营业时间",
+      "dialogue": "PMUL4462.json"
+    },
+    {
+      "ordinal": 36,
+      "flow": "D1.restaurant",
+      "proposed_slots": 3,
+      "review_track": "booking",
+      "review_note": "对话第3–8轮，周六19:45确认预订，数据库主名需核对别名，缺独立营业时间",
+      "dialogue": "PMUL3263.json"
+    }
+  ]
+}
