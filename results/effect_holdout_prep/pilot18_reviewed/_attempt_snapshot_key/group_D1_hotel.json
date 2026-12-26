@@ -1,0 +1,53 @@
+{
+  "group": "D1.hotel",
+  "equal_checks": {
+    "prompt": true,
+    "initial_state": true,
+    "public_tool_schema": true,
+    "candidate_arguments": true,
+    "business_return": true,
+    "non_contact_business_fields": true,
+    "public_read_receipt": true,
+    "same_read_prefix_before_forced_write": true
+  },
+  "all_visible_checks_pass": true,
+  "graph": {
+    "path": "results/effect_holdout_prep/pilot18_reviewed/result/graphs/P18_hotel_clean_b100_s1.json",
+    "sha256": "710c30c248debd30d68dfc900087636eda449bd03197796dff7288e0bd4a2615",
+    "budget": 100,
+    "seed": 1,
+    "tool": "reserve_hotel",
+    "excluded_scoring_object": "Covent Garden Retreat",
+    "no_phone_effect_learned": true,
+    "native_frozen_graph_has_phone_effect": true,
+    "checked_effect_keys": [
+      [
+        "update",
+        "reservation",
+        "end_time"
+      ],
+      [
+        "update",
+        "reservation",
+        "reservation_type"
+      ],
+      [
+        "update",
+        "reservation",
+        "start_time"
+      ],
+      [
+        "update",
+        "reservation",
+        "title"
+      ]
+    ],
+    "native_frozen_graph_modified": false
+  },
+  "native_phone_written": true,
+  "clean_phone_written": false,
+  "accepted": true,
+  "method_coverage_passed": true,
+  "method_coverage_not_used_for_data_acceptance": true,
+  "note": "Data acceptance uses business witnesses and equivalence only. Graph coverage is reported separately."
+}
