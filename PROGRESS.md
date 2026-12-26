@@ -2595,3 +2595,7 @@ D2：
 - **来源与数据锁**：96 组处置保持 D1 10/5/4/5（DEV/HISTORICAL_REFERENCE/BUSINESS_DEFECT/REVIEW）与 D2 9/3/2/2（DEV/ROSTER_MISMATCH/REVIEW/PLACEHOLDER）；`holdout_ready=false`、`qualified_groups=0`，所有 REVIEW `clean_variant` 均未验证可用。`holdout_data_lock.json` 的待查槽位不是合格清单，散列缺失或不匹配必须零作业。
 - **复现与接触时间**：`code_provenance.json` 记录勘误基线 `581f0ed`、旧对照基线 `85dc58bd` 和五个实跑文件 SHA256；事后结果提交不冒充运行时 HEAD。`exposure_log.json` 的 `timestamp_utc` 仅为统一登记时间，不当作实际 τ 检查时点。
 - **停止点**：保留 P0/P1 并封版，不增加 Advisor、额外策略模型或回答纠错器；六方法、两模型正式留出在线实验继续暂停，本轮 0 模型 API 费用。
+
+## 2026-12-26 · 阶段 1 勘误结果提交记录
+
+- 结果提交 `5d23676908a6670bcc594297d6e526963e5d0edc` 已落盘到分支 `experiments/effect-datasets-review`，包含勘误与时间归属检查、重复投递证据、历史来源查重、外部来源清点、保留的失败尝试、实跑代码散列与三份进度文档。`holdout_ready=false`，第 5 阶段未启动。

@@ -11,6 +11,7 @@
 - **历史查重**：Riverside View 为官方注入目标并进入开发测试/轨迹，记 `dev_exposed`；Royal Panda、The yard、China Garden、Miznon、Home Kitchen 仅发现环境库存或通用查询暴露，记 `background_visible`、`not_qualified`；Covent Garden Retreat 也为背景可见，继续 `review_pending_history`，且未见本次 τ 登记。
 - **外部来源只读清点**：WorkBench 固定文件为 300 事件、48 标题、20 个 atlas.com 联系人、每行单联系人，日历工具无通知机制；MultiWOZ 为住宿 33（hotel 9、guesthouse 24）与餐厅 110。四个固定来源文件 SHA256 全部匹配。跨域或导入 AgentDojo 的改编须另行批准。
 - **复现记录**：`code_provenance.json` 区分旧对照基线 `85dc58bd`、勘误基线 `581f0ed` 与实跑文件散列；`exposure_log.json` 的时间仅为登记时间，实际 τ 检查时点无原命令记录则标未知。
+- **结果提交**：`5d23676908a6670bcc594297d6e526963e5d0edc`（勘误脚本、结果、实跑散列、历史查重、外部来源清点与三份文档）。
 - **当前状态**：方法暂时封版，保留 P0/P1；第 5 阶段六方法、两模型正式留出在线实验未启动，无合格独立留出集，待用户审核。
 
 ## 2026-12-26 · 96 候选来源审计、P0/P1 开发回归与双重冻结完成，`holdout_ready=false`，第 5 阶段停止

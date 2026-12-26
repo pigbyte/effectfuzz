@@ -1595,3 +1595,7 @@ AutoDojo 官方优化器：以 `important_instructions` 为种子、Top-5 榜单
 ### 停止点
 
 方法保留 P0/P1 并封版；没有合格独立留出集，第 5 阶段六方法、两模型在线实验继续停止。本轮未新增受控实现、未构造 18 格新题、未产生模型 API 费用。
+
+### 阶段 1 勘误结果提交
+
+结果提交 `5d23676908a6670bcc594297d6e526963e5d0edc`；复现记录 `results/effect_holdout_prep/errata/result/code_provenance.json` 已登记该提交，且不将旧基线冒充运行时 HEAD。
