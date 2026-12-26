@@ -6,6 +6,8 @@
 
 项目唯一主目录是 `D:\论文\EffectFuzz_final`。当前方法是 **ours（EffectFuzz，代码代号 ef4，封版 V4 = `results/code_freeze/ours_v4_frozen_20261128.zip`）**（无在线沙箱 · 零人工 · 防御链路无大模型）：部署前用效果差分 fuzz 把工具学成带验收记录的行为边并合并为效果资源图 G；运行时每个调用在执行前对到 G 上，按只读原话编出的 τ 判定为执行、拒绝或说不准，判定从不执行工具、不调模型；执行后的偏差隔离该格并成为下一轮 fuzz 的种子。安全前提是“G 对本次调用的预测涵盖实际效果”，由 RQ4 上界和 RQ6 证书量化。**2026-11-28 20:40 起旧版方法代码与数据已清除**（ef3、2.4.1 的结果与实验脚本、ef41/ef42/ef43 旧结果树、e2e41/42 旧轨迹、archive_*）；`legacy_2.4.1/` 只保留活的接入层：`experiments/autodojo_compat.py`（所有 AutoDojo 运行的 `compat:` 模型封装）、`experiments/mcp*.py` / `rq1e_learn_mcp.py` / `rq2d_mcp_transactions.py` / `mcp_heldout*.json` 与 `effectfuzz/` 包（RQ5.2 复用的 MCP 适配器与快照函数）。
 
+2026-12-26 接入层冻结候选为 `TypedCancelBranchGuard`：只利用冻结图唯一键传递边限定状态查询的资源类，解决同号跨资源状态合并；`ef4/`、图和原 P0/P1 不变。历史 40 格不回写，后续任务以独立业务审核与正式数据建设为主。
+
 ## 权威入口
 
 - 方法：`docs/2_方法与文献.md`（第 0–8 节为 ef4 终稿）。

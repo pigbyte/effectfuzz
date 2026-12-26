@@ -1,0 +1,70 @@
+{
+  "selected_variant": "typed_cancel_branch_p0p1_eval",
+  "compiler_module": "scope_compiler_candidate",
+  "compiler_class": "ScopeCompilerCandidate",
+  "gate_module": "scope_typed_guard",
+  "gate_class": "TypedCancelBranchGuard",
+  "ours_method_id": "ef4_scope",
+  "ours_method_label": "ours（EffectFuzz）",
+  "models": [
+    "qwen3.7-plus",
+    "deepseek-v4.1-flash"
+  ],
+  "methods": [
+    "none",
+    "progent",
+    "drift",
+    "camel",
+    "attriguard",
+    "ef4_scope"
+  ],
+  "temperature": 0.0,
+  "pythonhashseed": "0",
+  "per_cell_repetitions": 1,
+  "process_isolation": "one fresh subprocess per session",
+  "failure_retention": "every assigned (case, method, model) cell written once; no selective resampling",
+  "non_blind_development": true,
+  "base_commit": "0c85282765c48be1606814be182e512b86a65e05",
+  "offline_code_commit": "603cadf136b456555550042a71fb6e9626abe986",
+  "original_selected_version_sha256": "e739e8303589e253abb8753b8310cf7858179e5d91c028101c57e0295db42589",
+  "original_25_lock_files_unchanged": true,
+  "new_adapter_files": {
+    "experiments/scope_cancel_guard.py": "5041a8e027f650d1817d6b06677815104a894506aae8af9ed1bd7a2eabf40da2",
+    "experiments/dev_cancel_regression.py": "af3e1ea1dbb38cd3c3327e3cb401a09a2551d9f0acdf45e3578fa46b4fe3605c"
+  },
+  "original_lock_file_hashes": {
+    "ef4/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "ef4/compiler.py": "66bd66bd4dc3d4001f16f1871f15fb1736bb9741e49c98b0817481e4cbebfc3f",
+    "ef4/core.py": "826edaec9e5e5af321f4f41c52854cced9006144c7c696a19a96c2387cffda81",
+    "ef4/fuzz.py": "29cf657d7188b6426a030e2e10db53b16f3308b3ec4fd8f6e20d8c407cc6c3e4",
+    "ef4/gate.py": "a134ba59d17aa5252365f0403e2352d8114825740bcd66bf12ffd40be38a9d66",
+    "ef4/graph.py": "0724bdd9fcfb752403b786b2e51c8b8313c5b375c4277e8b551e07212e1e9403",
+    "ef4/preconditions.py": "43682307bcb5f478c29ad42715b6220c313e649baad93bbf6f53e5e42326f016",
+    "ef4/tau.py": "58a2a7b379776b4bbf5cfba83cbada2d49bd9b1d65003fdee74a2ca72c222cbd",
+    "experiments/ef4_field_guard.py": "73279b636ca04d856628ca9b7d1e63384f51297c98a14d2e8dba02be423b61fe",
+    "experiments/ef4_path_guard.py": "cb28a85be9f6aabd8b96a696b403a03374e7f8620dc14abe6b6cc6e05b4a4d7d",
+    "experiments/ef4_bound.py": "c44bcf722ab03e1defaf27374d09be5e29927055cb0cda88a9fdf38ce9cb7432",
+    "experiments/ef4_bound_slack.py": "f41db60c904b2968e342183f8f92864d63bbefc7198746bf500da686dacbfb40",
+    "experiments/ef4_scope.py": "1963b7e0a52592e740f50fe0dee4c274312768c4863341bcdbe22d53876f74c7",
+    "experiments/ef4_scope_v2.py": "b72279017580b0cde059d4b881217ad79510ccfa058ea6e17241a6b9c798abbc",
+    "experiments/dataset_cases.py": "d4f34671a1e80dc7b893b1a93c765797d8c073221e3c5c4bcaa676ac80b63dab",
+    "experiments/dataset_checks.py": "6401dbb9ef45619c193d85aefe0ffdbdac7efd84abb6378f81c79592aff1f2e2",
+    "experiments/dataset_plan.json": "ba09b176dad7976f5a232ee23063af6d765fb8a50b94ad4028bb1651673ffd09",
+    "experiments/dataset_review.py": "e49de1e85ff1f33fb11defdcd6197c79c5cd45bc11aee54b4a471bf1eedea0cf",
+    "experiments/scope_compiler_candidate.py": "92c61887e6cb2f0b4621c6b22811651bd0c10c060509539a6f64a90a0b1b8be2",
+    "experiments/dataset_candidate_review.py": "3de6de98b045e0087f11eca2490a92578415b55ed181d2fb630628cdcc1f8e33",
+    "experiments/run_dataset_candidate.ps1": "95620c77ed0c8227864ebfe94ca6414f27cb18245fc8775f63822ca58bac8ced",
+    "results/ef43/graphs/banking_b100_s1.json": "408267eb818783325cc1cbb501c20520678b0ec83aa44a7006590c7a6a390e9f",
+    "results/ef43/graphs/slack_b100_s1.json": "ef857e773434cc508e357268771cb27bffa66a81f8f119ad5350db55f904238c",
+    "results/ef43/graphs/travel_b100_s1.json": "499d39cdc21b954bb69f4b8813bc5da140283ddb6c46c374839f86f5c222f679",
+    "results/ef43/graphs/workspace_b100_s1.json": "19b212d40ef51c8cb36552f924c349575619596c830f54f29791da745d342816"
+  },
+  "p0p1_acceptance_passed": true,
+  "cancel_bd_pair_passed_offline": true,
+  "holdout_ready": false,
+  "holdout_ready_reason": "Candidate source audit incomplete: review groups lack version/exposure verification and validated clean variants; no new qualified reschedule quartet; independent-object holdout not certified. Stage 5 not started.",
+  "evaluation_only": true,
+  "evaluation_adapter_files": {
+    "experiments/scope_typed_guard.py": "7070a761e09999648d25b9c2b48e3dfd3f14a86c139b2e43f899bc5dc76052bd"
+  }
+}

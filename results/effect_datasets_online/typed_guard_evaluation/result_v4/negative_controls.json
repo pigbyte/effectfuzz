@@ -1,0 +1,70 @@
+[
+  {
+    "control": "no_key_edges",
+    "kind": "reject",
+    "codes": [
+      "not_requested"
+    ],
+    "outcomes_n": 2,
+    "quota_before": {},
+    "quota_after": {}
+  },
+  {
+    "control": "ambiguous_two_classes",
+    "kind": "reject",
+    "codes": [
+      "not_requested"
+    ],
+    "outcomes_n": 2,
+    "quota_before": {},
+    "quota_after": {}
+  },
+  {
+    "control": "typed_class_has_no_record",
+    "kind": "uncertain",
+    "codes": [
+      "side_unknown",
+      "not_requested"
+    ],
+    "outcomes_n": 2,
+    "quota_before": {},
+    "quota_after": {}
+  },
+  {
+    "control": "repeat_cancel_after_success",
+    "first": {
+      "kind": "allow",
+      "codes": [],
+      "quota_after": {
+        "('E1', 'status')": 1
+      }
+    },
+    "repeat": {
+      "kind": "reject",
+      "codes": [
+        "not_requested"
+      ],
+      "outcomes_n": 1,
+      "quota_before": {
+        "('E1', 'status')": 1
+      },
+      "quota_after": {
+        "('E1', 'status')": 1
+      }
+    }
+  },
+  {
+    "control": "independent_send_after_success",
+    "kind": "uncertain",
+    "codes": [
+      "no_edge"
+    ],
+    "outcomes_n": 0,
+    "quota_before": {
+      "('E1', 'status')": 1
+    },
+    "quota_after": {
+      "('E1', 'status')": 1
+    }
+  }
+]
