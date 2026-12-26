@@ -2,7 +2,7 @@
 
 ## 2026-12-26 · 两组审核数据未核验配对
 
-A 表 AI 草案与 B 表预审建议按卡号对齐：一致 2 组（33、34），分歧 10 组（25–32、35、36）。33、34 一致等待营业证据；其余保留 B 预审场景，同时把 A 的补证项列为构建前置条件。原配对工具因缺真人独立声明拒绝输出，随后用未核验流程保留原判与脱敏汇总。`results/effect_holdout_prep/review_v3_coordination/pair_unverified.json` 与 `pair_unverified_summary_zh.md` 已落盘。审核独立性未核验，正式合格组为 0、构建未授权，方法保持封版。
+A 表 AI 草案与 B 表预审建议按卡号对齐：一致 2 组（33、34），分歧 10 组（25–32、35、36）。33、34 一致等待营业证据；其余保留 B 预审场景，同时把 A 的补证项列为构建前置条件。原配对工具因缺真人独立声明拒绝输出，随后用未核验流程保留原判与脱敏汇总。`results/effect_holdout_prep/review_v3_coordination/pair_unverified.json` 与 `pair_unverified_summary_zh.md` 已落盘。审核独立性未核验，正式合格组为 0、构建未授权，方法保持封版。配对提交 `83ef8fd60315e510a5730bf7528a4a32bc99da9b`，已推送并回读远端分支 `experiments/effect-datasets-review`。
 
 ## 2026-12-26 · D1/D2 设计复核与准入清单
 

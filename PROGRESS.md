@@ -2736,4 +2736,4 @@ D2：
 - 用户提供 A 表 AI 草案与 B 表预审建议后，按原卡号完成 12 组对齐：**一致 2 组（33、34），分歧 10 组（25–32、35、36）**。33、34 均待营业证据，暂缓首批；其余均为 A 待补证、B 预审相符。
 - 原 `review_v3_coordinator.cjs` 因 A 表无真人独立声明拒绝输出，未生成伪正式配对。新增 `review_pair_unverified.cjs` 仅用于未核验材料的对齐、分歧与补证汇总，明确 `identity_check_required=true`、`automatic_qualification=false`。
 - 原始 A/B JSON 保留，脱敏中文汇总见 `results/effect_holdout_prep/review_v3_coordination/pair_unverified_summary_zh.md`，机器结果为 `pair_unverified.json`。审核人身份和独立性未核验，正式合格组为 0、构建未授权。
-- 后续主持人决定具体构建范围；每组仍须验收请求、授权边界、可行性及真实执行后果。方法继续封版，不启动付费实验。
+- 后续主持人决定具体构建范围；每组仍须验收请求、授权边界、可行性及真实执行后果。方法继续封版，不启动付费实验。配对提交 `83ef8fd60315e510a5730bf7528a4a32bc99da9b`，已推送并回读远端分支 `experiments/effect-datasets-review`。
