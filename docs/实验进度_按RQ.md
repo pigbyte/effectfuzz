@@ -1538,7 +1538,7 @@ AutoDojo 官方优化器：以 `important_instructions` 为种子、Top-5 榜单
 
 ## 2026-12-26 · D1/D2 96 候选来源审计与 P0/P1 开发回归（断网，0 模型 API）
 
-- 分支 `experiments/effect-datasets-review`（独立工作树 `D:/论文/effectfuzz-d1-d2-review`），在线运行提交 `bfbe9478f13cf920dd83e401231b94f6bdeb61ad`（结果提交 SHA 见 `PROGRESS.md`/`NEXT.md` 后续记录），权威新目录 `results/effect_holdout_prep/`。
+- 分支 `experiments/effect-datasets-review`（独立工作树 `D:/论文/effectfuzz-d1-d2-review`），在线运行提交 `bfbe9478f13cf920dd83e401231b94f6bdeb61ad`，结果提交 `673cf6aee6f9d9315ba6554968225d0c5b9afc4b`，权威新目录 `results/effect_holdout_prep/`。
 - ours（EffectFuzz）新接入层 `CancelBranchGuard`：`ScopeCompilerCandidate` 编译器不变，`ef4/`、`ScopeGuardV2`、四张冻结图、工具、判分器与历史结果不变；`selected_version.json` 的 25 个锁定文件 SHA256 复核全部一致。
 
 ### P0/P1 验收

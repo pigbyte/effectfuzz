@@ -2578,3 +2578,7 @@ D2：
 
 - **冻结状态**：`holdout_ready=false`、`qualified_groups=0`，没有新的合格改期四格；REVIEW 组仅作待查候选，不可当作独立留出。数据锁 `holdout_data_lock.json`、方法锁 `cancel_p0p1_selected_version.json`（含新适配器 SHA256）已落盘；`exposure_log.json` 登记 9 条已接触但未调整的候选 τ。
 - **第 5 阶段未启动**（六方法、两模型正式留出在线实验暂停，待用户批准）。
+
+## 2026-12-26 · 96 候选审计与 P0/P1 结果提交记录
+
+- 结果提交 `673cf6aee6f9d9315ba6554968225d0c5b9afc4b` 已落盘到分支 `experiments/effect-datasets-review`，包含 `results/effect_holdout_prep/` 全量目录（封存证明、来源审计与见证、敏感性复算、数据/方法双重冻结、曝光登记及历次失败尝试目录）、`experiments/scope_cancel_guard.py`、`experiments/dev_cancel_regression.py`、`experiments/heldout_checks.py`、`experiments/holdout_source_audit.py` 及三份进度文档同步。
