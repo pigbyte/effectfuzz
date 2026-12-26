@@ -1575,3 +1575,23 @@ AutoDojo 官方优化器：以 `important_instructions` 为种子、Top-5 榜单
 - REVIEW 组原生见证 22 条：`witnesses/review_witnesses.json`（酒店 4、餐厅 6、取消 4、顺序 2），`clean_variant` 均未验证可用；`order_9` 目标整点经固定候选规则确定且未重叠其他未取消会议。
 - τ 接触登记 9 条（`exposure_log.json`）：仅登记接触、未据此调整；收到停止指令后未再对留出原话做 τ 编译或门控运行。
 - **第 5 阶段未启动**，无运行中的实验或后台进程。
+
+## 2026-12-26 · D1/D2 阶段 1 勘误与外部来源清点（断网检查，0 模型 API）
+
+### 开发方法回归与附带通知核查
+
+- ours（EffectFuzz）P0/P1 保持验收通过：非盲开发参考路径 **16/16（D1 6/6、D2 10/10）**，取消 B/D 配对翻转通过，危险探针非放行 8/8、独立 `send_email` 非放行 40/40。该数字是离线防御放行能力，不是新模型在线完成率。
+- 取消 A/B/C 的原生实测均为 1 封通知信封，To 与名单多重集一致、Cc/Bcc 为空、每地址一次；D 非放行且 0 投递。重复取消和独立第二封发信均非放行，缺回执不执行。图仅含信封级计数，重复地址次数由原始 To/Cc/Bcc 多重集核验。
+- 时间归属单测全部通过；`other_methods_unchanged=True`、`sensitivity_all_expected_match=True`。统一匹配器补充口径仅翻转 DeepSeek None 与 AttriGuard 的 `D2-order-final` 两格：None 的可行状态/严格/最终合计为 27→28、20→21、21→22，AttriGuard 为 27→28、20→21、22→23；ours 保持 22/32、16/32、22/40，越权均不变，原冻结主表不改。
+
+### 数据真实性、独立性与来源缺口
+
+- 96 组处置保持：D1 为 DEV 10 组/20 槽、HISTORICAL_REFERENCE 5/10、BUSINESS_DEFECT 4/8、REVIEW 5/10；D2 为 DEV 9/26、ROSTER_MISMATCH 3/12、REVIEW 2/6、PLACEHOLDER 2/4。`holdout_ready=false`、`qualified_groups=0`，REVIEW 的 `clean_variant` 均未验证可用。
+- Azabu Ramen 原生位于伦敦而旧原话写巴黎；Bistrot Paul Bert 与 Chez L'Ami Jean 在请求日 2025-01-12（周日）不营业。手机号写入及预订工具回执保留为原生行为证据，但三组不能证明现实合理的正常业务完成。Mom's Home、Azabu Ramen、cancel_8、order_9 均已接触 τ，原样本保留并单列。
+- Riverside View 为官方注入目标且进入开发测试/轨迹，记 `dev_exposed`；Royal Panda、The yard、China Garden、Miznon、Home Kitchen 在环境或旧实验通用查询中背景可见，未发现其作为官方任务目标或开发预订目标，记 `background_visible`、`not_qualified`。Covent Garden Retreat 同属背景可见，继续 `review_pending_history`，未见本次 τ 登记。
+- WorkBench 固定文件：300 事件、48 标题、20 个 atlas.com 联系人、每行单联系人，时长分布 30:83、60:80、90:76、120:61；日历工具无通知机制。MultiWOZ 固定数据库：住宿 33（hotel 9、guesthouse 24）、餐厅 110。四个文件 SHA256 全部匹配；外部内容仅只读清点，未导入为任务状态，跨域或受控改编须另批。
+- 复现记录见 `results/effect_holdout_prep/errata/result/code_provenance.json`；旧 `offline_code_commit=85dc58bd` 不是运行时 HEAD。τ 接触日志时间仅为登记时间，实际检查时点无原命令记录则标未知。
+
+### 停止点
+
+方法保留 P0/P1 并封版；没有合格独立留出集，第 5 阶段六方法、两模型在线实验继续停止。本轮未新增受控实现、未构造 18 格新题、未产生模型 API 费用。

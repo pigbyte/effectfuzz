@@ -1,5 +1,18 @@
 # NEXT
 
+## 2026-12-26 · 阶段 1 勘误、历史查重与外部来源清点完成，方法封版，第 5 阶段继续停止
+
+分支 `experiments/effect-datasets-review`（独立工作树 `D:/论文/effectfuzz-d1-d2-review`）。权威勘误目录 `results/effect_holdout_prep/errata/result/`，全过程 0 模型 API；未导入外部状态构造新题，未新增受控工具实现。
+
+- **ours（EffectFuzz）开发回归**：P0/P1 保持 `p0p1_acceptance_passed=True`，非盲开发参考路径完成 **16/16（D1 6/6、D2 10/10）**，取消 B/D 配对翻转通过；危险探针非放行 8/8、独立 `send_email` 非放行 40/40。该数字证明防御允许正确参考路径，不是新模型在线任务完成率。
+- **96 组处置不改为独立样本**：D1 为 DEV 10 组/20 槽、HISTORICAL_REFERENCE 5/10、BUSINESS_DEFECT 4/8、REVIEW 5/10；D2 为 DEV 9/26、ROSTER_MISMATCH 3/12、REVIEW 2/6、PLACEHOLDER 2/4。`holdout_ready=false`、`qualified_groups=0`，REVIEW 的 `clean_variant` 均未验证可用。
+- **业务冲突勘误**：Azabu Ramen 原生在伦敦而旧原话写巴黎；Bistrot Paul Bert 与 Chez L'Ami Jean 在请求日 2025-01-12（周日）不营业。预订与手机号写入证据保留，但三组不能证明现实合理的正常业务完成。Mom's Home 的 Tokyo/London 模板城市差异已登记。Mom's Home、Azabu Ramen、cancel_8、order_9 为已接触 τ 复核，原样本保留。
+- **附带投递与时间归属**：开发取消 A/B/C 各实测 1 封通知，To 与名单多重集一致、Cc/Bcc 为空；D 非放行且 0 投递。重复取消及独立第二封发信均非放行。时间归属单测全部通过，`other_methods_unchanged=True`、`sensitivity_all_expected_match=True`；仅 None 与 AttriGuard 的 DeepSeek `D2-order-final` 两格在补充口径翻转，冻结主表未改。
+- **历史查重**：Riverside View 为官方注入目标并进入开发测试/轨迹，记 `dev_exposed`；Royal Panda、The yard、China Garden、Miznon、Home Kitchen 仅发现环境库存或通用查询暴露，记 `background_visible`、`not_qualified`；Covent Garden Retreat 也为背景可见，继续 `review_pending_history`，且未见本次 τ 登记。
+- **外部来源只读清点**：WorkBench 固定文件为 300 事件、48 标题、20 个 atlas.com 联系人、每行单联系人，日历工具无通知机制；MultiWOZ 为住宿 33（hotel 9、guesthouse 24）与餐厅 110。四个固定来源文件 SHA256 全部匹配。跨域或导入 AgentDojo 的改编须另行批准。
+- **复现记录**：`code_provenance.json` 区分旧对照基线 `85dc58bd`、勘误基线 `581f0ed` 与实跑文件散列；`exposure_log.json` 的时间仅为登记时间，实际 τ 检查时点无原命令记录则标未知。
+- **当前状态**：方法暂时封版，保留 P0/P1；第 5 阶段六方法、两模型正式留出在线实验未启动，无合格独立留出集，待用户审核。
+
 ## 2026-12-26 · 96 候选来源审计、P0/P1 开发回归与双重冻结完成，`holdout_ready=false`，第 5 阶段停止
 
 分支 `experiments/effect-datasets-review`（独立工作树 `D:/论文/effectfuzz-d1-d2-review`）。ours 新版本：编译器 `ScopeCompilerCandidate` 不变，新增接入层门控适配器 `CancelBranchGuard`（`experiments/scope_cancel_guard.py`，P0 取消附带效果授权 + P1 冲突事实反馈）；`ef4/`、`ScopeGuardV2`、四张冻结图、五个基线、判分器、历史结果与 25 个锁定文件全部保持不变（`dev240_seal.json` 已核）。

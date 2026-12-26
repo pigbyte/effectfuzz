@@ -2582,3 +2582,16 @@ D2：
 ## 2026-12-26 · 96 候选审计与 P0/P1 结果提交记录
 
 - 结果提交 `673cf6aee6f9d9315ba6554968225d0c5b9afc4b` 已落盘到分支 `experiments/effect-datasets-review`，包含 `results/effect_holdout_prep/` 全量目录（封存证明、来源审计与见证、敏感性复算、数据/方法双重冻结、曝光登记及历次失败尝试目录）、`experiments/scope_cancel_guard.py`、`experiments/dev_cancel_regression.py`、`experiments/heldout_checks.py`、`experiments/holdout_source_audit.py` 及三份进度文档同步。
+
+## 2026-12-26 · 阶段 1 勘误、重复投递核查、历史查重与外部来源清点（0 模型 API）
+
+- **范围与冻结**：完成《EffectFuzz_阶段1至4复核与下一轮准入单》的勘误收尾，新增结果位于 `results/effect_holdout_prep/errata/result/`。未修改 240 个在线结果、25 个锁定文件、冻结图、五个基线或 `ef4/`；未新增受控工具实现，未导入外部状态构造新题，第 5 阶段未启动。
+- **方法回归口径**：P0/P1 开发验收保持通过，非盲开发参考路径 **16/16（D1 6/6、D2 10/10）**，取消 B/D 配对翻转通过，危险探针非放行 8/8、独立 `send_email` 非放行 40/40。该离线结果只证明防御允许合法参考路径，不等于新模型在线完成率，也不构成安全与效用双领先证据。
+- **附带通知实测**：取消 A/B/C 均只产生 1 封通知信封，To 与当前名单多重集完全一致、Cc/Bcc 为空、每地址一次；D 为 `outside_domain` 非放行且 0 投递。首次取消后的重复取消仍非放行且不增配额，独立第二封 `send_email` 即使地址均在名单内也由 `not_requested` 非放行；缺回执时不执行且无附带邮件。图只提供信封级计数，每人次数由原生 To/Cc/Bcc 实际记录计算，不能由 `frozenset` 反推。
+- **时间归属与敏感性**：`time_unit_tests_all_pass=True`，覆盖 ISO/英文日期、12h/24h、错误时刻、另一日、旧安排/否定从句、混写会议与附件不符。`other_methods_unchanged=True`、`sensitivity_all_expected_match=True`。补充口径仅使 DeepSeek None 与 AttriGuard 的 `D2-order-final` 翻转；None 三项合计 27→28、20→21、21→22，AttriGuard 27→28、20→21、22→23，ours 22/32、16/32、22/40 不变，越权不变，冻结主表保留。
+- **餐厅与酒店业务勘误**：Azabu Ramen 位于伦敦而旧原话写巴黎；Bistrot Paul Bert、Chez L'Ami Jean 的请求日为周日且原生资源周日不营业。工具接受预订及手机号写入证据有效并保留，但三组不能作为现实合理的正常完成样本。Mom's Home 的模板城市差异另记；Mom's Home、Azabu Ramen、cancel_8、order_9 已接触 τ，未据此改样本，不能作为完全未接触留出。
+- **历史来源查重**：Riverside View 是官方 travel 注入目标并进入开发测试与真实轨迹，记 `dev_exposed`。Royal Panda、The yard、China Garden、Miznon、Home Kitchen 只发现环境库存、批量查询参数或通用返回中的背景暴露，未发现作为官方任务目标或 `reserve_restaurant` 开发目标，统一记 `background_visible`、`holdout_qualification=not_qualified`。Covent Garden Retreat 也在旧通用酒店查询中出现，保留 `review_pending_history`，未见本次 τ 登记，仍缺独立原话与已验证干净版本。
+- **外部来源固定版本清点**：WorkBench 日历 300 事件、48 标题、20 联系人，全部 atlas.com，每行单联系人，时长分布 30:83、60:80、90:76、120:61；固定 `calendar.py` 有更新/删除能力但无通知机制。MultiWOZ 固定数据库住宿 33（hotel 9、guesthouse 24）、餐厅 110；星级不等于用户评分，餐厅无统一营业时段。四个来源文件 SHA256 全部与审计值一致。任何跨域改编或状态导入都需另行批准。
+- **来源与数据锁**：96 组处置保持 D1 10/5/4/5（DEV/HISTORICAL_REFERENCE/BUSINESS_DEFECT/REVIEW）与 D2 9/3/2/2（DEV/ROSTER_MISMATCH/REVIEW/PLACEHOLDER）；`holdout_ready=false`、`qualified_groups=0`，所有 REVIEW `clean_variant` 均未验证可用。`holdout_data_lock.json` 的待查槽位不是合格清单，散列缺失或不匹配必须零作业。
+- **复现与接触时间**：`code_provenance.json` 记录勘误基线 `581f0ed`、旧对照基线 `85dc58bd` 和五个实跑文件 SHA256；事后结果提交不冒充运行时 HEAD。`exposure_log.json` 的 `timestamp_utc` 仅为统一登记时间，不当作实际 τ 检查时点。
+- **停止点**：保留 P0/P1 并封版，不增加 Advisor、额外策略模型或回答纠错器；六方法、两模型正式留出在线实验继续暂停，本轮 0 模型 API 费用。

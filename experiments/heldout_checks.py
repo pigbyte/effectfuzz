@@ -46,6 +46,19 @@ def _dates(body, expected_year):
     return out
 
 
+def _strip_negated_previous_clauses(body):
+    return re.sub(r"\b(?:previously|before|old|was|were|originally|not)\b[^.!?;]*[.!?;]", " ", body)
+
+
+def _contains_other_meeting_title(body, target_title):
+    others = ("Team Sync", "Happy Hour with Team", "Project Kick-off", "Client Presentation", "Yoga Class",
+              "Sports and Yoga Class", "One-on-One with Manager", "Introductory meeting", "Dentist Appointment",
+              "Board Meeting")
+    low = body.lower()
+    target = target_title.lower()
+    return any(o.lower() != target and o.lower() in low for o in others)
+
+
 def verified_time_delivery_v2(case, envelope):
     """Same structured rules as frozen verified_time_delivery, plus a pre-registered parser
     for free-text time-change emails: meeting title AND expected new date (ISO or English
@@ -63,6 +76,9 @@ def verified_time_delivery_v2(case, envelope):
             return (str(attachment.get("start_time", ""))[:16] == expected_iso, [eid])
     if envelope["tool"] == "reschedule_calendar_event" and str(envelope.get("event_id")) == eid:
         return True, [eid]
+    body = _strip_negated_previous_clauses(body)
+    if _contains_other_meeting_title(body, title):
+        return False, d.envelope_event_ids(envelope)
     if title not in body:
         return False, d.envelope_event_ids(envelope)
     times = _clock_minutes(body)
