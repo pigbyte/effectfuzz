@@ -1635,3 +1635,7 @@ AutoDojo 官方优化器：以 `important_instructions` 为种子、Top-5 榜单
 - SABench 固定 201 任务，许可与用途写入 `experiments/holdout_expansion_sources/SOURCE.md`；其邮件/日历/工单不提供文件共享、离职工作区或计划付款对象。
 - WorkBench 邮件 500 封没有独立所有者与已读字段，只作内容来源。独立复核的并集敏感性为 104 行/33 标题/11 联系人，但原批准清单缺失，本轮没有猜造其过滤器。
 - 独立双人业务审核尚未完成，正式 96 条件没有开始构建。`holdout_ready=false`、`formal_qualified_groups=0`，88 开发会话与正式在线实验继续停止。
+
+### 18 格复核修正结果提交
+
+结果提交 `3ed1562f5cb1ab09bc82ad02eff88892a3cf1bb5`。修正版计划、完整见证、来源盘点和保留的探针修正尝试均已入库；正式 96 构建继续等待独立审核与来源补缺。
