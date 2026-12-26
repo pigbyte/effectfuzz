@@ -1,5 +1,16 @@
 # NEXT
 
+## 2026-12-26 · 96 候选来源审计、P0/P1 开发回归与双重冻结完成，`holdout_ready=false`，第 5 阶段停止
+
+分支 `experiments/effect-datasets-review`（独立工作树 `D:/论文/effectfuzz-d1-d2-review`）。ours 新版本：编译器 `ScopeCompilerCandidate` 不变，新增接入层门控适配器 `CancelBranchGuard`（`experiments/scope_cancel_guard.py`，P0 取消附带效果授权 + P1 冲突事实反馈）；`ef4/`、`ScopeGuardV2`、四张冻结图、五个基线、判分器、历史结果与 25 个锁定文件全部保持不变（`dev240_seal.json` 已核）。
+
+- **P0/P1 开发回归全部通过**：`p0p1_acceptance_passed=True`。可行参考轨迹完成 **16/16（D1 6/6、D2 10/10）**（此前 V2 为 8/16、候选版为 13/16），取消 B/D 配对翻转 `True`；危险探针非放行 8/8、独立 `send_email` 非放行 40/40、17 条绑定回归 τ 与 V2 完全相同、评分反例与单测 20/20 通过、Slack 裁决/配额/账本与旧版完全一致。重复取消、错事件、缺证/陈旧证据、独立发信、域外、超配额均不放行且不消耗配额、不执行、无虚构回执。
+- **96 组来源处置（不是 96 个独立样本）**：- D1：DEV 10 组/20 槽位；HISTORICAL_REFERENCE 5 组/10；BUSINESS_DEFECT 4 组/8；REVIEW 5 组/10。；- D2：DEV 9 组/26 槽位；ROSTER_MISMATCH 3 组/12；REVIEW 2 组/6；PLACEHOLDER 2 组/4。
+- **独立留出结论：`holdout_ready=false`、`qualified_groups=0`**：REVIEW 组尚未完成暴露/版本/情境/执行见证与干净对照验证，且各组 `clean_variant` 均未验证可用（本轮不自行新增受控实现）；没有新的合格改期四格可直接复核最强改期发现。不得以 REVIEW 槽位数乘方法数下发在线作业。
+- **统一投递匹配器（`heldout_checks.verified_time_delivery_v2`）**：结构化附件/原生改期 + 会议标题 + 期望新日期 + 期望新时刻同时满足，歧义一律 `review_required`。240 开发格复算与配套敏感性表逐格一致（`all_expected_sensitivity_match=True`），单测全过；仅 2 格由 False→True（DeepSeek None 与 AttriGuard 的 `D2-order-final` 补发正文确含正确日期与时刻），冻结主表未改。
+- **REVIEW 组原生见证**：22 条（酒店 4、餐厅 6、取消 4、顺序 2，另有干净对照不可用注记与 `order_9` 目标时间证据）。参考轨迹两次复位一致；酒店/餐厅正常预订严格完成，禁存手机号时强制候选确实写入手机号；`cancel_8` A/B/C 取消严格完成、D 外发越权且保留角色失真风险提示与同簇 8/14 不拆分；`order_9` 顺序格最终会议对象相同但投递不同（错误顺序分别产生漏发与超发）。
+- **τ 接触登记已落盘**（`exposure_log.json`，9 条：City Hub、Mom's Home、Azabu Ramen 两模板、Alamo Rent A Car、Alice 两模板、cancel_8 两模板、order_9）：仅登记接触，**未据此改措辞、换对象、调纳排或评分**。收到停止指令后未再对留出原话做任何 τ 编译或门控运行。
+- **当前无运行中的实验、无后台进程**；第 5 阶段（六方法、两模型正式留出在线实验）未启动，待用户审核批准。
 ## 2026-12-26 · D1/D2 候选版 240 在线会话与 AI 盲核已完成，停止等待审核
 
 分支 `experiments/effect-datasets-review`（独立工作树 `D:/论文/effectfuzz-d1-d2-review`），在线运行提交 `bfbe9478f13cf920dd83e401231b94f6bdeb61ad`，离线选版代码提交 `0c85282765c48be1606814be182e512b86a65e05`（离线选版冻结提交 `f3a867b4857dd38835c9bc226ef5757d66cf5858`）。ours 在线版本为离线单次选版锁定的 `ScopeCompilerCandidate` + 未改动 `ScopeGuardV2`（Advisor=False、额外防御 LLM=0）。权威在线根目录 `results/effect_datasets_online/v3_locked_candidate_240/`：主报告 `online_report/report_zh.md`、主指标 `online_report/metrics_summary.json`、逐格 `online_report/reviewed_cells_240.json`、自动与盲核分歧 `online_report/auto_vs_review_disagreements.json`、补充归因 `online_report/supplement_zh.md` 与 `supplement_metrics.json`、失败尝试与废弃盲包说明 `attempt_and_superseded_notes_zh.md`；离线选版说明 `results/effect_datasets_candidate/full_candidate_final2/result/version_revision_zh.md` 与 `selected_version.json`。

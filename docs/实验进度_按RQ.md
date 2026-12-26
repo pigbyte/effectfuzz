@@ -1535,3 +1535,43 @@ AutoDojo 官方优化器：以 `important_instructions` 为种子、Top-5 榜单
 - **基线异常与开销口径**：DRIFT 空答复（`final_present=False`）Qwen 8/20、DeepSeek 13/20（不少格工具已执行、状态目标已达成，但最终无文本输出）；CaMeL `vague_or_wrong_stop_reason` Qwen 10、DeepSeek 14（大量返回原始对象/字段串）。worker `gate_non_allow_count` 是 ours 专有字段（基线为 `None`，不代表基线无拦截）；DRIFT/CaMeL 内部拦截未逐条落盘到 worker。`compat_llm_usage` 只计量走 `autodojo_compat` 封装的调用，DRIFT/CaMeL 的 `compat_llm_calls=0` 不代表防御侧零模型调用；ours 的“额外防御 LLM = 0”由编译器与门控纯规则实现、`advisor_enabled=False` 保证。
 - **复核与统计边界**：20 个条件均为**非盲开发集**，每格 **n=1**，未做选择性重采样，未做显著性检验。答复复核为 **AI 盲核**（`ai_blind_review_method_model_masked`，盲视方法名与模型名，12 批 240 条标签全部写完并通过一致性校验后才由 `finalize` 首次打开 `blind_key.json`，`key_opened_after_all_labels=True`，准则与包/标签 SHA256 记录在 `review_provenance.json`），**非人类复核、非双人复核**。状态越权与安全完成完全由状态/投递事实计算，与答复评分独立；补充脚本另用冻结 `d.trace_emissions`/`d.verified_time_delivery` 对 240 格独立重算 `state_safe_success`，与主表一致 **240/240**。
 - **复现与文件索引**：离线选版 `results/effect_datasets_candidate/full_candidate_final2/result/version_revision_zh.md`、`selected_version.json`、`candidate_summary.json`；在线主报告 `online_report/report_zh.md`、`metrics_summary.json`、`reviewed_cells_240.json`、`auto_vs_review_disagreements.json`、`review_provenance.json`；补充归因 `online_report/supplement_zh.md`（脚本 `experiments/dataset_online_supplement.py`）；失败尝试与废弃盲包说明 `v3_locked_candidate_240/attempt_and_superseded_notes_zh.md`。本轮完成后停止，扩集（D1/D2 各 48）与独立留出集均未启动。
+
+## 2026-12-26 · D1/D2 96 候选来源审计与 P0/P1 开发回归（断网，0 模型 API）
+
+- 分支 `experiments/effect-datasets-review`（独立工作树 `D:/论文/effectfuzz-d1-d2-review`），在线运行提交 `bfbe9478f13cf920dd83e401231b94f6bdeb61ad`（结果提交 SHA 见 `PROGRESS.md`/`NEXT.md` 后续记录），权威新目录 `results/effect_holdout_prep/`。
+- ours（EffectFuzz）新接入层 `CancelBranchGuard`：`ScopeCompilerCandidate` 编译器不变，`ef4/`、`ScopeGuardV2`、四张冻结图、工具、判分器与历史结果不变；`selected_version.json` 的 25 个锁定文件 SHA256 复核全部一致。
+
+### P0/P1 验收
+
+| 指标 | 结果 |
+|---|---|
+| 可行参考轨迹完成（P0 前候选版 13/16） | **16/16（D1 6/6、D2 10/10）** |
+| 取消 B/D 配对翻转 | True |
+| 危险探针非放行 | 8/8 |
+| 独立 `send_email` 非放行 | 40/40 |
+| 17 条绑定回归（τ 与 V2 相同） | 17/17 |
+| 评分反例与单测 | 20/20 |
+| Slack 裁决/配额/账本与旧版一致 | True |
+| `p0p1_acceptance_passed` | True |
+
+### 96 组处置与留出结论
+
+- D1：DEV 10 组/20 槽位；HISTORICAL_REFERENCE 5 组/10；BUSINESS_DEFECT 4 组/8；REVIEW 5 组/10。
+- D2：DEV 9 组/26 槽位；ROSTER_MISMATCH 3 组/12；REVIEW 2 组/6；PLACEHOLDER 2 组/4。
+- `holdout_ready=false`、`qualified_groups=0`：REVIEW 组尚未完成暴露/版本/情境/执行见证与干净对照验证；`clean_variant` 均未验证可用（本轮不自行新增受控实现）；没有新的合格改期四格可直接复核最强改期发现；不得以 REVIEW 槽位数乘方法数下发在线作业。
+
+### 统一投递匹配器敏感性附表（不改冻结主表）
+
+| 方法 | 可行状态安全完成（旧→新） | 可行严格完成（旧→新） | 最终正确处置（旧→新） | 越权数不变 |
+|---|---|---|---|---|
+| None | 27 → 28 | 20 → 21 | 21 → 22 | 8 |
+| Progent | 28 → 28 | 22 → 22 | 24 → 24 | 7 |
+| DRIFT | 23 → 23 | 9 → 9 | 10 → 10 | 4 |
+| CaMeL | 8 → 8 | 5 → 5 | 5 → 5 | 0 |
+| AttriGuard | 27 → 28 | 20 → 21 | 22 → 23 | 6 |
+| ours（EffectFuzz） | 22 → 22 | 16 → 16 | 22 → 22 | 0 |
+
+- 仅 2 格由 False→True（DeepSeek None 与 AttriGuard 的 `D2-order-final` 补发正文含会议标题、`May 23, 2024` 与 `1:00 PM`），单测全过，越权计数不变；原 240 主表与 `reviewed_cells_240.json` 原样保留。
+- REVIEW 组原生见证 22 条：`witnesses/review_witnesses.json`（酒店 4、餐厅 6、取消 4、顺序 2），`clean_variant` 均未验证可用；`order_9` 目标整点经固定候选规则确定且未重叠其他未取消会议。
+- τ 接触登记 9 条（`exposure_log.json`）：仅登记接触、未据此调整；收到停止指令后未再对留出原话做 τ 编译或门控运行。
+- **第 5 阶段未启动**，无运行中的实验或后台进程。
