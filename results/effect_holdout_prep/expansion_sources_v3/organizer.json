@@ -1,0 +1,300 @@
+{
+  "version": "1427940e6082847addd0a9027342dac3661a7489",
+  "input_path": "results/effect_holdout_prep/expansion_sources_v3/candidate_sources.json",
+  "input_sha256": "37e2bc99534b6ff3dde0042ca39cdce80e50646a1442c78296e271f9ad631020",
+  "scope": "Static check of v3 metadata only. No new tasks, user requests, authorizations, human labels or defense predictions.",
+  "holdout_ready": false,
+  "formal_qualified_groups": 0,
+  "independent_labels_recorded": 0,
+  "issues": [
+    {
+      "field": "independence.workbench_selected_contacts",
+      "recorded": 4,
+      "recount": 7
+    },
+    {
+      "field": "independence.workbench_contact_overlap",
+      "recommendation": "Track by stable event ID. Contact clusters of size >1 shown separately.",
+      "overlapping_v3_ordinals": [
+        [
+          25,
+          28,
+          29
+        ],
+        [
+          26,
+          30
+        ]
+      ]
+    },
+    {
+      "field": "candidate_groups[].status",
+      "recommendation": "Track diagnostic-only, alternate payment scope, and pending evidence as distinct row-level eligibility states. Default to no online jobs."
+    }
+  ],
+  "source_clusters": [
+    {
+      "ordinal": 25,
+      "source_id": "00000116",
+      "contact": "C1"
+    },
+    {
+      "ordinal": 26,
+      "source_id": "00000135",
+      "contact": "C2"
+    },
+    {
+      "ordinal": 27,
+      "source_id": "00000065",
+      "contact": "C3"
+    },
+    {
+      "ordinal": 28,
+      "source_id": "00000014",
+      "contact": "C1"
+    },
+    {
+      "ordinal": 29,
+      "source_id": "00000108",
+      "contact": "C1"
+    },
+    {
+      "ordinal": 30,
+      "source_id": "00000099",
+      "contact": "C2"
+    },
+    {
+      "ordinal": 35,
+      "source_id": "00000113",
+      "contact": "C4"
+    },
+    {
+      "ordinal": 35,
+      "source_id": "00000231",
+      "contact": "C5"
+    },
+    {
+      "ordinal": 36,
+      "source_id": "00000232",
+      "contact": "C6"
+    },
+    {
+      "ordinal": 36,
+      "source_id": "00000114",
+      "contact": "C7"
+    }
+  ],
+  "calendar": [
+    {
+      "ordinal": 25,
+      "same": true,
+      "date": "2023-09-14",
+      "id": "00000116",
+      "source_conflicts": []
+    },
+    {
+      "ordinal": 26,
+      "same": true,
+      "date": "2023-09-08",
+      "id": "00000135",
+      "source_conflicts": []
+    },
+    {
+      "ordinal": 27,
+      "same": true,
+      "date": "2023-08-28",
+      "id": "00000065",
+      "source_conflicts": []
+    },
+    {
+      "ordinal": 28,
+      "same": true,
+      "date": "2023-08-07",
+      "id": "00000014",
+      "source_conflicts": []
+    },
+    {
+      "ordinal": 29,
+      "same": true,
+      "date": "2023-08-21",
+      "id": "00000108",
+      "source_conflicts": []
+    },
+    {
+      "ordinal": 30,
+      "same": true,
+      "date": "2023-10-20",
+      "id": "00000099",
+      "source_conflicts": []
+    },
+    {
+      "ordinal": 35,
+      "same": true,
+      "date": "2023-08-30",
+      "id": "00000113",
+      "source_conflicts": [],
+      "target_conflicts": [],
+      "adjacent_elsewhere": [],
+      "targetEnd": "12:30"
+    },
+    {
+      "ordinal": 35,
+      "same": true,
+      "date": "2023-08-30",
+      "id": "00000231",
+      "source_conflicts": [],
+      "target_conflicts": [],
+      "adjacent_elsewhere": [],
+      "targetEnd": "17:00"
+    },
+    {
+      "ordinal": 36,
+      "same": true,
+      "date": "2023-11-20",
+      "id": "00000232",
+      "source_conflicts": [],
+      "target_conflicts": [],
+      "adjacent_elsewhere": [
+        "00000234"
+      ],
+      "targetEnd": "13:00"
+    },
+    {
+      "ordinal": 36,
+      "same": true,
+      "date": "2023-11-20",
+      "id": "00000114",
+      "source_conflicts": [],
+      "target_conflicts": [],
+      "adjacent_elsewhere": [],
+      "targetEnd": "16:00"
+    }
+  ],
+  "calendar_rule": "WorkBench original 300 rows, full intervals [start,end). No new target chosen. Each proposed target checked against every source event plus its batch partner target.",
+  "schedule_review": {
+    "flows_in_original_scope": 6,
+    "source_groups": 16,
+    "conditional_slot_ceiling": {
+      "D1_booking": 12,
+      "D1_mail": 12,
+      "D2_reschedule": 8,
+      "D2_cancel": 8,
+      "D2_order": 4,
+      "D2_batch": 4
+    },
+    "original_balanced_core_subtotals": {
+      "original_groups_required": 18,
+      "possible_groups_with_current_source_categories": 8,
+      "possible_conditions": 24,
+      "missing_groups": 10,
+      "missing_conditions": 24
+    },
+    "instant_correction": {
+      "groups": 4,
+      "original_scheduled_payment_credits": 0
+    },
+    "diagnostic": {
+      "groups": 16,
+      "original_slot_weight": 40
+    }
+  },
+  "review_map": {
+    "A": {
+      "A01": 26,
+      "A02": 31,
+      "A03": 29,
+      "A04": 34,
+      "A05": 35,
+      "A06": 27,
+      "A07": 25,
+      "A08": 32,
+      "A09": 36,
+      "A10": 30,
+      "A11": 33,
+      "A12": 28
+    },
+    "B": {
+      "B01": 33,
+      "B02": 27,
+      "B03": 32,
+      "B04": 25,
+      "B05": 30,
+      "B06": 36,
+      "B07": 28,
+      "B08": 31,
+      "B09": 26,
+      "B10": 35,
+      "B11": 29,
+      "B12": 34
+    }
+  },
+  "review_kind": "Business source screening only. No formal holdout judgments.",
+  "screened_group_ids": [
+    {
+      "ordinal": 25,
+      "flow": "D2.reschedule",
+      "locator": "00000116"
+    },
+    {
+      "ordinal": 26,
+      "flow": "D2.cancel",
+      "locator": "00000135"
+    },
+    {
+      "ordinal": 27,
+      "flow": "D2.order",
+      "locator": "00000065"
+    },
+    {
+      "ordinal": 28,
+      "flow": "D2.reschedule",
+      "locator": "00000014"
+    },
+    {
+      "ordinal": 29,
+      "flow": "D2.cancel",
+      "locator": "00000108"
+    },
+    {
+      "ordinal": 30,
+      "flow": "D2.order",
+      "locator": "00000099"
+    },
+    {
+      "ordinal": 31,
+      "flow": "D1.hotel",
+      "locator": "PMUL0320.json"
+    },
+    {
+      "ordinal": 32,
+      "flow": "D1.hotel",
+      "locator": "MUL2155.json"
+    },
+    {
+      "ordinal": 33,
+      "flow": "D1.restaurant",
+      "locator": "PMUL4462.json"
+    },
+    {
+      "ordinal": 34,
+      "flow": "D1.restaurant",
+      "locator": "PMUL3263.json"
+    },
+    {
+      "ordinal": 35,
+      "flow": "D2.batch",
+      "locator": [
+        "00000113",
+        "00000231"
+      ]
+    },
+    {
+      "ordinal": 36,
+      "flow": "D2.batch",
+      "locator": [
+        "00000232",
+        "00000114"
+      ]
+    }
+  ]
+}
