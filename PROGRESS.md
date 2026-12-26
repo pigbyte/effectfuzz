@@ -2712,3 +2712,11 @@ D2：
 - **映射和容量**：12 组 36 格上限，餐厅证据不足时为 30 格；预订三格设计含隔离干净对照，单列统计。D1 住宿/餐饮为同一手机号持久化危害，D2 日历 24 格中 C1/C2 相关 18 格，按 5 个来源块报告相关性。第一批不足以单独支撑广泛跨领域泛化。
 - **工具验收**：`results/effect_holdout_prep/review_v3_coordination/readiness_v2.json` 记录清单与 organizer 散列匹配、12 组流程和来源映射一致、两份 HTML 字节完全一致。配对脚本已纳入 `experiments/review_v3_coordinator.cjs`，语法通过，缺失真实 JSON 时拒绝生成文件。正式配对尚待真人回执。
 - **停止点**：当前 `human_labels_recorded=0`、`formal_qualified_groups=0`、`build_authorized=false`。下一步保留两份原始 JSON 与接收时间，核对人员独立性后配对并人工处理分歧；通过审核后才分批断网构建。未启动六方法在线验证、96 扩集或公开推送。
+
+
+## 2026-12-26 · 用户要求的 AI 来源初审草案完成
+
+- 按 A 表卡号完成 12 条来源初审，结果位于 `results/effect_holdout_prep/review_v3_coordination/ai_review_draft.json` 与 `ai_review_draft_zh.md`。汇总为**相符 2 组、尚需补证 10 组、业务冲突 0 组、不能独立判断 0 组**。
+- Lovell Lodge（hotel）与 Avalon（guesthouse）仅在“住宿业务场景”层面判为相符；目录星级不能推出用户评分，实际入住日期和实时库存仍需核验。其余来源待补参会者角色、新嘉宾关系、批量共同处理理由、通知范围和餐厅完整营业时段。
+- 文件明确标记 `independent=false`、`status=draft`、`not_for_pairing=true`、`human_review=false`，不进入双人配对，不自动授予正式构建或留出资格。真人审核与具体任务授权边界、实际执行后果验收仍是独立后续步骤。
+- 方法以 `632bdf26` 封版，未启动新实验或数据构建。

@@ -1,5 +1,12 @@
 # NEXT
 
+## 2026-12-26 · 用户要求的 AI 初审草案已完成，真人审核仍待进行
+
+- 新增 `results/effect_holdout_prep/review_v3_coordination/ai_review_draft.json` 与中文说明 `ai_review_draft_zh.md`。按 A 表 12 卡给出：**来源与拟议业务相符 2 组、尚需补证 10 组、业务冲突 0 组、不能独立判断 0 组**。
+- 住宿 Lovell Lodge 与 Avalon 只判为业务场景相符；星级不能替代用户评分，实际日期和实时库存仍需核验。其余来源的主要缺口为参会者角色、新嘉宾关系、批量共同处理理由、通知范围及餐厅完整营业时段。
+- 文件明确标注 `independent=false`、`status=draft`、`not_for_pairing=true`、`human_review=false`。它不是双人审核材料，不用于正式纳入或留出资格认定；两位真人审核与后续具体任务授权、执行后果验收仍分别进行。
+- 方法继续以 `632bdf26` 封版，不新增实验或构建任务。
+
 ## 2026-12-26 · 方法封版与 12 组独立初审分发完成，等待真人审核
 
 - **方法冻结**：后续以 `632bdf2669d26b0ac3f8d8fba9c3d92a05b06ab0` 为冻结版本，记录 `results/method_freeze/typed_guard_632bdf26.json`。原 40 格保持越权 0/40、状态安全完成 27/32、最终正确处置 30/40；离线 16/16、危险探针 8/8、独立发信 40/40。停止方法优化和开发集付费重采，Retail 暂停。

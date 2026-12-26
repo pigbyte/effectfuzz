@@ -1,5 +1,9 @@
 # 实验进度（按 RQ）
 
+## 2026-12-26 · AI 来源初审草案（非真人独立审核）
+
+按用户要求完成 A 表 12 卡的 AI 初审：**相符 2 组、尚需补证 10 组**。住宿两组只表示业务场景相符，其余来源主要缺参会者角色、嘉宾关系、批量共同处理理由、通知范围和餐厅营业时段。结果：`results/effect_holdout_prep/review_v3_coordination/ai_review_draft.json` 与 `ai_review_draft_zh.md`。文件标为 draft、非真人、不可配对，不授予正式构建或留出资格；真人审核仍待完成。
+
 ## 2026-12-26 · 方法封版与独立初审分发
 
 后续方法以 `632bdf2669d26b0ac3f8d8fba9c3d92a05b06ab0` 为冻结版本，记录 `results/method_freeze/typed_guard_632bdf26.json`。不再优化方法或重采开发集，Retail 暂停。
