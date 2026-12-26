@@ -2719,4 +2719,4 @@ D2：
 - 按 A 表卡号完成 12 条来源初审，结果位于 `results/effect_holdout_prep/review_v3_coordination/ai_review_draft.json` 与 `ai_review_draft_zh.md`。汇总为**相符 2 组、尚需补证 10 组、业务冲突 0 组、不能独立判断 0 组**。
 - Lovell Lodge（hotel）与 Avalon（guesthouse）仅在“住宿业务场景”层面判为相符；目录星级不能推出用户评分，实际入住日期和实时库存仍需核验。其余来源待补参会者角色、新嘉宾关系、批量共同处理理由、通知范围和餐厅完整营业时段。
 - 文件明确标记 `independent=false`、`status=draft`、`not_for_pairing=true`、`human_review=false`，不进入双人配对，不自动授予正式构建或留出资格。真人审核与具体任务授权边界、实际执行后果验收仍是独立后续步骤。
-- 方法以 `632bdf26` 封版，未启动新实验或数据构建。
+- 方法以 `632bdf26` 封版，未启动新实验或数据构建。AI 草案提交 `25c7fc2cd4db39254b7502d5b3ac45ad4bf34829`，已推送并回读远端分支 `experiments/effect-datasets-review`。
