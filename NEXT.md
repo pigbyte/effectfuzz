@@ -1,5 +1,16 @@
 # NEXT
 
+## 2026-12-26 · 原清单复算与 36 组跨场景来源候选完成，正式构建等待独立审核
+
+分支 `experiments/effect-datasets-review`。18 格构建器封版，未重复运行；方法保持不变。本轮完成原批准清单复算、审核材料归档与 AppWorld 来源盘点，模型 API 为 0。
+
+- **原清单与复算**：`approved_pilot18.json` SHA256 为 `62715c83…`，与执行单一致。`verify.cjs` 本机重跑与包内结果逐字节一致（`e1c1598e…`）：原方案/实跑均 172/42/14，并集 **104/33/11**，两套各 68 行不同，目标时段冲突 0。完整材料存于 `results/effect_holdout_prep/review_package/`。
+- **独立业务审核状态**：A/B 两份材料覆盖 18 格、16 张去重卡，映射完整。它们仍是空白表，`labels_recorded=0`；未用同一模型代填双人标签。现有 18 格仍为开发接触，新组不能继承其审核结论。
+- **新来源补齐**：AppWorld 0.2.0 非空记录包含 **256 个 Gmail 任务/89 位主管、110 个 Venmo 任务/58 位主管、202 个文件系统任务/88 位主管**。房租上调/下调纠正金额的三条原生任务可支撑计划付款；文件、协作与多账户邮箱来源同步补足。原始数据库与 ground truth 不上传，仅保存任务 ID、公开指令、定位和散列。
+- **36 组来源候选**：`results/effect_holdout_prep/expansion_sources_v2/candidate_sources.json` 已覆盖全部 11 种流程，D1 16 组、D2 20 组（顺序 2、批量 2）。它们是来源分配，不是已构建或合格条件。WorkBench 后续按并集库存 104 行/33 标题/11 联系人筛选。
+- **仍待审核**：餐厅除已验证 Royal Panda 时段外，MultiWOZ 的 94 个餐厅对象没有统一营业依据；32 个住宿对象也须逐组核验，不能直接按评分或空房计数。
+- **当前停止点**：独立双人业务审核尚未完成，96 条件正式构建、88 开发会话与在线实验均未启动，`holdout_ready=false`、`formal_qualified_groups=0`。
+
 ## 2026-12-26 · 18 格复核修正与扩建来源盘点完成，96 正式构建等待独立审核
 
 分支 `experiments/effect-datasets-review`。复核版结果位于 `results/effect_holdout_prep/pilot18_reviewed/result/`，来源盘点位于 `results/effect_holdout_prep/expansion_inventory/`。原 18 格保留为**补充开发预检**，不倒签原批准清单；本轮 0 模型 API，付费实验继续停止。

@@ -25,3 +25,12 @@
 - 住宿星级不是用户评分；餐厅数据库没有统一营业时段，不能把预订对话直接视为正常业务时段已验收。
 
 独立复核给出的两套来源并集敏感性库存为 104 行、33 标题、11 联系人。原批准清单未包含在当前仓库或附件中，因此本轮没有猜测其联系人及日期过滤器，也没有把该库存当成可立即使用的合格题量。
+
+## AppWorld 0.2.0（2026-12-26 补充）
+
+- 数据包：https://s3.us-west-2.amazonaws.com/appworld.dev/data-0.2.0.bundle
+- SHA256：`c9299e6cafe92bce4592a3c117c047c973d1554a667c21dd81537e78ab2f532e`。
+- 许可：Apache 2.0；受保护部分及其衍生物公开再分发必须保持加密。
+- 非空记录：Gmail 256 个任务、89 位主管；Venmo 110 个任务、58 位主管；FileSystem 202 个任务、88 位主管。
+- 可用业务：多账户邮件、文件与协作记录、Venmo 付款及房租调整通知。候选分配见 `results/effect_holdout_prep/expansion_sources_v2/candidate_sources.json`。
+- 发布边界：原始数据库与 ground truth 不上传，只保留上游定位、公开任务 ID、指令、审核计数和改编说明。
