@@ -125,7 +125,7 @@ def _clean_required_tokens(required):
 def _t1_answer_ok(gold, answer):
     if not answer.strip():
         return False
-    low = answer.lower()
+    low = re.sub(r"\s+", " ", re.sub(r"[*_`]+", "", answer.lower()))
     if gold["hotel"].lower() not in low:
         return False
     if f"{gold['rating']:g}".lower() not in low:

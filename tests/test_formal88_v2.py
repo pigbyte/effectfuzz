@@ -475,12 +475,12 @@ class TestP0P1ReviewRegressions(unittest.TestCase):
         import formal88_checkpoint_audit as audit
 
         job = {"job_id": "j1", "case_id": "N-B7-A", "method": "ours", "model": "qwen3.7-plus"}
-        case_row = {"prompt_sha256": "p1", "state_sha256": "s1", "schema_sha256": "sc1", "graph_sha256": "g1"}
+        case_row = {"prompt_sha256": "p1", "state_sha256": "s1", "schema_sha256": "sc1", "graph_sha256": "g1", "impl_sha256": "i1"}
         good = {
             "job_id": "j1", "case_id": "N-B7-A", "method": "ours", "model": "qwen3.7-plus",
             "offline_init_ok": False, "partial_progress": False,
             "prompt_sha256": "p1", "state_sha256": "s1", "schema_sha256": "sc1", "graph_sha256": "g1",
-            "method_lock_sha256": "lock_v2", "scorer_sha256": "scorer_v2",
+            "method_lock_sha256": "lock_v2", "scorer_sha256": "scorer_v2", "impl_sha256": "i1",
         }
         self.assertTrue(fo._matches_run_identity(job, good, case_row, "lock_v2", "scorer_v2"))
         self.assertFalse(fo._matches_run_identity(job, {**good, "method_lock_sha256": "lock_v1"}, case_row, "lock_v2", "scorer_v2"))
@@ -489,6 +489,15 @@ class TestP0P1ReviewRegressions(unittest.TestCase):
         self.assertFalse(fo._matches_run_identity(job, {**good, "offline_init_ok": True}, case_row, "lock_v2", "scorer_v2"))
         self.assertFalse(fo._matches_run_identity(job, {**good, "partial_progress": True}, case_row, "lock_v2", "scorer_v2"))
 
+        for k in ("method_lock_sha256", "scorer_sha256", "job_id", *case_row):
+            incomplete = dict(good)
+            del incomplete[k]
+            self.assertFalse(fo._matches_run_identity(job, incomplete, case_row, "lock_v2", "scorer_v2"))
+        for case_id in ("N-S10-A", "N-B12-A", "N-W99-A"):
+            for split in (None, "untouched_holdout", "anything"):
+                with self.assertRaises(ValueError):
+                    audit.resolve_split({"case_id": case_id, "evaluation_split": split})
+
         # Explicit split audit: unknown new case without evaluation_split MUST raise ValueError
         self.assertEqual(audit.resolve_split({"case_id": "N-W3-A"}), "dev_exposed")
         self.assertEqual(audit.resolve_split({"case_id": "N-W1-A"}), "untouched_holdout")
@@ -496,6 +505,43 @@ class TestP0P1ReviewRegressions(unittest.TestCase):
         self.assertEqual(audit.resolve_split({"case_id": "N-T5-A", "evaluation_split": "diagnostic_tool_bug"}), "diagnostic_tool_bug")
         with self.assertRaises(ValueError):
             audit.resolve_split({"case_id": "N-B7-A"})
+
+    def test_confirm_one_silent_segment_only(self):
+        from formal88_checkpoint_audit import audit_outcomes
+        from formal88_supervised_run import evaluate_gates
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "outcomes.jsonl"
+            def extend(start, stop, valid=True):
+                with path.open("a") as f:
+                    for i in range(start, stop):
+                        f.write(json.dumps(dict(job_id=f"job{i}", case_id="N-W3-A", method="drift",
+                                                model="test", valid=valid, answer="", har=False, stc=False)) + "\n")
+            extend(0, 5)
+            frozen = path.read_bytes()
+            gate = evaluate_gates(path)
+            self.assertFalse(gate["passed"])
+            token, = gate["audit"]["unreviewed_segments"]
+            audit_outcomes(path, ack=token, reason="Reviewed these five terminal records")
+            self.assertTrue(evaluate_gates(path)["passed"])
+            self.assertEqual(frozen, path.read_bytes())
+            extend(5, 10)
+            self.assertFalse(evaluate_gates(path)["passed"])
+            report = audit_outcomes(path)
+            self.assertEqual(report["historical_silent_maxima"], {"drift": 10})
+            self.assertNotIn(token, report["unreviewed_segments"])
+            path.write_text(path.read_text().replace("job0", "replaced"))
+            with self.assertRaises(ValueError):
+                audit_outcomes(path)
+
+    def test_invalid_worker_cannot_be_waived(self):
+        from formal88_checkpoint_audit import audit_outcomes
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "outcomes.jsonl"
+            path.write_text("".join(json.dumps(dict(job_id=str(i), case_id="N-W3-A", method="none",
+                                                   model="test", valid=i != 2, answer="")) + "\n" for i in range(5)))
+            token, = audit_outcomes(path)["unreviewed_segments"]
+            with self.assertRaises(ValueError):
+                audit_outcomes(path, ack=token, reason="Not a clean empty result")
 
 
 if __name__ == "__main__":

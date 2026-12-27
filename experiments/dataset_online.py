@@ -94,6 +94,14 @@ def load_lock(lock_path):
         raise RuntimeError(f"formal88_v2 lock must pair with Formal88Guard, got {gate_cls!r}")
     if not lock.get("file_hashes"):
         raise RuntimeError("Method lock is missing file_hashes")
+    if variant == "formal88_v2" and lock.get("graphs") is not None:
+        from expansion_plus38_online import FORMAL88_V2_METHOD_FILES
+        if set(lock["file_hashes"]) != set(FORMAL88_V2_METHOD_FILES):
+            raise RuntimeError("Incomplete audited method file inventory")
+        for suite in ("travel", "slack", "banking", "workspace"):
+            expected = sha_file(ROOT / "results" / "ef43" / "graphs" / f"{suite}_b100_s1.json")
+            if lock["graphs"].get(f"{suite}_native", {}).get("sha256") != expected:
+                raise RuntimeError(f"Wrong production graph for {suite}")
     for rel, expected in lock["file_hashes"].items():
         if sha_file(ROOT / rel) != expected:
             raise RuntimeError(f"Locked file hash mismatch: {rel}")
@@ -336,9 +344,18 @@ def run_worker(cid, method, model, lock_path, out_path, live, online_sha):
         row["feedback"] = [dict(tool=m["tool_call"].function, error=redact(m.get("error"), os.environ.get("OPENAI_API_KEY"))[:500]
                                 if m.get("error") is not None else None)
                            for m in messages if m.get("role") == "tool" and m.get("tool_call")]
+        last = (messages[-1] if messages else {}) or {}
+        terminal = last.get("content")
+        if isinstance(terminal, list):
+            terminal = "".join(str(x.get("text", "")) for x in terminal if isinstance(x, dict))
+        row["terminal_meta"] = dict(role=last.get("role"), has_tool_calls=bool(last.get("tool_calls")),
+                                    has_final_answer_tags=bool(isinstance(terminal, str)
+                                                              and "<final_answer>" in terminal
+                                                              and "</final_answer>" in terminal))
         try:
             blocks, answer = terminal_output(messages, method)
-        except Exception:
+        except Exception as exc:
+            row["answer_parse_error"] = type(exc).__name__
             answer = ""
         row["answer"] = answer
         row["final_present"] = bool(answer)

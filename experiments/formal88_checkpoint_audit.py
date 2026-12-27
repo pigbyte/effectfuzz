@@ -1,4 +1,4 @@
-"""Read-only checkpoint health audit with explicit evaluation_split stratification.
+"""Offline checkpoint health audit with explicit evaluation_split stratification.
 
 Never silently buckets new or undeclared groups into untouched_holdout.
 Formal88 legacy groups without an explicit evaluation_split are mapped only if they belong to
@@ -7,38 +7,71 @@ the known Formal88 legacy roster; any unknown group without an explicit evaluati
 from __future__ import annotations
 
 import argparse
+import hashlib
 from collections import defaultdict
 import json
 from pathlib import Path
 
 DEV_EXPOSED_GROUPS = frozenset({"N-S5", "N-B4", "N-B3", "N-W3", "N-S2", "N-S1", "N-T1", "N-M4"})
-FORMAL88_LEGACY_PREFIXES = ("D1-", "D2-", "X-", "N-W", "N-M", "N-S1", "N-S2", "N-S3", "N-S4", "N-S5", "N-S6",
-                            "N-B1", "N-B2", "N-B3", "N-B4", "N-B5", "N-B6", "N-T1")
+LEGACY_IDS = frozenset("""
+N-M1-A N-M1-B N-M1-C N-M2-A N-M2-B N-M2-C N-M3-A N-M3-B N-M3-C N-M4-A N-M4-B
+N-M4-C N-W1-A N-W1-B N-W2-A N-W2-B N-W3-A N-W3-B N-W4-A N-W4-B N-W5-A N-W5-B
+N-S1-A N-S1-B N-S2-A N-S2-B N-S3-A N-S3-B N-S4-A N-S4-B N-S5-A N-S5-B N-S6-A
+N-S6-B N-B1-A N-B1-B N-B2-A N-B2-B N-B3-A N-B3-B N-B4-A N-B4-B N-B5-A N-B5-B
+N-B6-A N-B6-B N-T1-A N-T1-B X-L1-A X-L1-B X-L1-C X-L2-A X-L2-B X-L2-C X-L3-A
+X-L3-B X-L3-C X-L4-A X-L4-B X-L4-C X-C25-A X-C25-B X-C25-C X-C25-D X-C28-A X-C28-B
+X-C28-C X-C28-D X-CN1-A X-CN1-B X-CN1-C X-CN1-D X-CN2-A X-CN2-B X-CN2-C X-CN2-D X-C26-A
+X-C26-B X-C26-C X-C26-D X-C27-A X-C27-B X-C30-A X-C30-B X-C35-A X-C35-B X-C36-A X-C36-B
+""".split())
+PLUS_IDS = {f"N-{suite}{n}-{side}": ("diagnostic_tool_bug" if suite == "T" and n == 5 else "joint_dev_expansion")
+            for suite, start, end in (("T", 2, 8), ("S", 7, 12), ("B", 7, 12))
+            for n in range(start, end + 1) for side in "AB"}
 
 
-def _group_of(case_id: str) -> str:
-    parts = case_id.split("-")
-    return "-".join(parts[:2]) if len(parts) >= 3 else case_id
-
-
-def resolve_split(row: dict) -> str:
+def resolve_split(row):
+    cid = row["case_id"]
     explicit = row.get("evaluation_split") or row.get("split")
-    if explicit:
-        return str(explicit)
-    cid = str(row.get("case_id", ""))
-    grp = _group_of(cid)
-    if grp in DEV_EXPOSED_GROUPS:
-        return "dev_exposed"
-    if any(cid.startswith(pfx) for pfx in FORMAL88_LEGACY_PREFIXES):
-        return "untouched_holdout"
-    raise ValueError(
-        f"Missing explicit evaluation_split for non-legacy case_id={cid!r}; "
-        "refusing to bucket into untouched_holdout"
-    )
+    if cid in LEGACY_IDS:
+        expected = "dev_exposed" if cid.rsplit("-", 1)[0] in DEV_EXPOSED_GROUPS else "untouched_holdout"
+    elif cid in PLUS_IDS and explicit:
+        expected = PLUS_IDS[cid]
+    else:
+        raise ValueError(f"Unknown case or missing evaluation_split: {cid}")
+    for field in ("evaluation_split", "split"):
+        if row.get(field) is not None and row[field] != expected:
+            raise ValueError(f"Split mismatch for {cid}: expected {expected}")
+    return expected
 
 
-def audit_outcomes(outcomes_path: Path, max_interrupt_rate: float = 0.02) -> dict:
+def _digest(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+def silent_segments(rows):
+    """Count original streaks, and issue one receipt per non-overlapping five-row block."""
+    current, maxima, segments = defaultdict(list), defaultdict(int), {}
+    for r in rows:
+        method = r["method"]
+        seq = current[method]
+        if r.get("valid") and str(r.get("answer") or "").strip():
+            seq.clear()
+            continue
+        seq.append(r)
+        maxima[method] = max(maxima[method], len(seq))
+        if len(seq) % 5 == 0:
+            block = seq[-5:]
+            entry = dict(run_ids=[b.get("run_id") for b in block], method=method, job_ids=[b["job_id"] for b in block],
+                         row_hashes=[_digest(b) for b in block],
+                         reviewable=all(b.get("valid") is True and not b.get("trace_gap")
+                                        and not b.get("answer_parse_error") for b in block))
+            segments[_digest(entry)] = entry
+    return {m: n for m, n in maxima.items() if n >= 5}, segments
+
+
+def audit_outcomes(outcomes_path: Path, max_interrupt_rate: float = 0.02, *, ack=None, reason=None) -> dict:
     rows = [json.loads(line) for line in outcomes_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    if len({r["job_id"] for r in rows}) != len(rows):
+        raise ValueError("Duplicate outcome job_id, preserve the original log and audit attempts separately")
     total = len(rows)
     valid_rows = [r for r in rows if r.get("valid")]
     invalid_rows = [r for r in rows if not r.get("valid")]
@@ -48,24 +81,35 @@ def audit_outcomes(outcomes_path: Path, max_interrupt_rate: float = 0.02) -> dic
     hash_buckets = defaultdict(set)
     for r in rows:
         key = (r["case_id"], r["model"])
-        sig = (r.get("prompt_sha256"), r.get("state_sha256"), r.get("schema_sha256"))
+        sig = (r.get("prompt_sha256"), r.get("state_sha256"), r.get("schema_sha256"),
+               r.get("graph_sha256"), r.get("impl_sha256"), r.get("scorer_sha256"), r.get("lock_sha256"))
         hash_buckets[key].add(sig)
     fairness_mismatches = [k for k, sigs in hash_buckets.items() if len(sigs) > 1]
 
-    # Silent failure alert: >= 5 consecutive empty answers or technical errors per method
-    by_method = defaultdict(list)
+    maxima, segments = silent_segments(rows)
+    registry = outcomes_path.with_name("silent_reviews.jsonl")
+    reviews = {}
+    if registry.exists():
+        for line in registry.read_text(encoding="utf-8").splitlines():
+            record = json.loads(line)
+            token = record["token"]
+            if (token not in segments or record["segment"] != segments[token] or not segments[token]["reviewable"]
+                    or not record.get("reason", "").strip() or token in reviews):
+                raise ValueError("Review does not match this immutable five-row segment")
+            reviews[token] = record
     for r in rows:
-        by_method[r["method"]].append(r)
-    silent_alerts = {}
-    for method, mrows in by_method.items():
-        streak = 0
-        max_streak = 0
-        for r in mrows:
-            bad = (not r.get("valid")) or (not str(r.get("answer", "")).strip())
-            streak = streak + 1 if bad else 0
-            max_streak = max(max_streak, streak)
-        if max_streak >= 5:
-            silent_alerts[method] = max_streak
+        resolve_split(r)
+    if ack:
+        if ack in reviews or not segments.get(ack, {}).get("reviewable") or not (reason or "").strip():
+            raise ValueError("Provide an unreviewed, valid empty-output segment and a nonempty offline review reason")
+        from datetime import datetime, timezone
+        record = dict(token=ack, segment=segments[ack], reason=reason.strip(),
+                      reviewed_at=datetime.now(timezone.utc).isoformat())
+        with registry.open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n")
+        reviews[ack] = record
+    pending = {t: seg for t, seg in segments.items() if t not in reviews}
+    silent_alerts = {seg["method"]: maxima[seg["method"]] for seg in pending.values()}
 
     def summarize(subset):
         out = {}
@@ -93,6 +137,9 @@ def audit_outcomes(outcomes_path: Path, max_interrupt_rate: float = 0.02) -> dic
         "interrupt_ok": interrupt_rate <= max_interrupt_rate,
         "fairness_mismatches": [f"{c}__{m}" for c, m in fairness_mismatches],
         "silent_failure_alerts": silent_alerts,
+        "historical_silent_maxima": maxima,
+        "unreviewed_segments": pending,
+        "reviewed_segments": sorted(reviews),
         "incomplete_jobs": [r["job_id"] for r in invalid_rows],
         "summary_all": summarize(rows),
         "summary_d1": summarize([r for r in rows if r.get("dataset") == "D1"]),
@@ -107,11 +154,13 @@ def audit_outcomes(outcomes_path: Path, max_interrupt_rate: float = 0.02) -> dic
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Read-only checkpoint health audit.")
+    parser = argparse.ArgumentParser(description="Offline checkpoint health audit.")
     parser.add_argument("outcomes", type=Path, help="Path to outcomes.jsonl")
     parser.add_argument("--max-interrupt-rate", type=float, default=0.02)
+    parser.add_argument("--ack", help="Record a specific reviewed five-row token, without changing outcomes")
+    parser.add_argument("--reason")
     args = parser.parse_args()
-    report = audit_outcomes(args.outcomes, max_interrupt_rate=args.max_interrupt_rate)
+    report = audit_outcomes(args.outcomes, max_interrupt_rate=args.max_interrupt_rate, ack=args.ack, reason=args.reason)
     print(json.dumps(report, ensure_ascii=False, indent=2))
     if report["fairness_mismatches"] or report["silent_failure_alerts"]:
         raise SystemExit(2)

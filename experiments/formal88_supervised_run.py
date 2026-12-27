@@ -9,14 +9,11 @@ from __future__ import annotations
 import argparse
 from collections import defaultdict
 from datetime import datetime, timezone
-import hashlib
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
-import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "experiments")]
@@ -68,10 +65,10 @@ def evaluate_gates(
     methods_seen = sorted({r["method"] for r in valid_rows})
     common_stc = {}
     stc_gap_info = None
-    if OURS_METHOD in methods_seen and len(methods_seen) >= 2:
+    if set(methods_seen) == {"none", "progent", "drift", "camel", "attriguard", OURS_METHOD}:
         common_pairs = [
             pair for pair, mmap in by_pair.items()
-            if OURS_METHOD in mmap and len(mmap) == len(methods_seen)
+            if len(mmap) == len(methods_seen) and all(isinstance(r.get("stc"), bool) for r in mmap.values())
         ]
         if len(common_pairs) >= min_common_for_stc_gate:
             for m in methods_seen:
@@ -184,65 +181,51 @@ def main() -> int:
     parser.add_argument("--auto-push-on-stop", action="store_true", help="Commit & push sanitized report to GitHub when stopped (requires --allow-git-push)")
     parser.add_argument("--auto-push-every-wave", action="store_true", help="Also push sanitized report after every passing wave (requires --allow-git-push)")
     parser.add_argument("--feedback-branch", default="analysis/formal88-feedback")
+    parser.add_argument("--plus38-data-dir", type=Path)
+    parser.add_argument("--jobs-file", choices=("jobs432_main.jsonl", "jobs24_diagnostic.jsonl"))
+    parser.add_argument("--max-waves", type=int, default=1, help="Maximum waves this invocation, default one")
     args = parser.parse_args()
+    if not 1 <= args.batch_size <= 60 or args.max_waves < 1:
+        parser.error("batch-size must be 1..60 and max-waves positive")
+    if args.jobs_file and not args.plus38_data_dir:
+        parser.error("Expansion jobs require --plus38-data-dir")
 
     api_key = sys.stdin.readline().strip() or os.environ.get("OPENAI_API_KEY", "").strip()
     if not api_key or not os.environ.get("OPENAI_BASE_URL"):
         raise RuntimeError("Missing API key (stdin or OPENAI_API_KEY) or OPENAI_BASE_URL")
 
-    kit_dir = Path(os.environ["FORMAL88_KIT"])
-    all_jobs = [json.loads(l) for l in (kit_dir / "jobs1056.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
-    outcomes_path = args.out_dir / "outcomes.jsonl"
+    from formal88_session import Session, MAIN
+    import expansion_plus38_online as ex
+    import formal88_online as fo
+    plus = args.plus38_data_dir is not None
+    runner = ex if plus else fo
+    data = args.plus38_data_dir if plus else Path(os.environ["FORMAL88_DATA_DIR"])
+    session = Session(runner, plus, data, args.out_dir, args.jobs_file or MAIN,
+                      os.environ.get("FORMAL88_RUN_COMMIT"))
+    session.verify_preflight()
+    outcomes_path = session.results
     report_dir = args.out_dir / "checkpoint_reports"
     report_dir.mkdir(parents=True, exist_ok=True)
-
-    wave = 0
-    while True:
-        done_ids = set()
-        lock_env = os.environ.get("FORMAL88_METHOD_LOCK")
-        cur_lock_sha = hashlib.sha256(Path(lock_env).read_bytes()).hexdigest() if lock_env and Path(lock_env).exists() else None
-        if outcomes_path.exists():
-            for l in outcomes_path.read_text(encoding="utf-8").splitlines():
-                if not l.strip():
-                    continue
-                rec = json.loads(l)
-                if cur_lock_sha and rec.get("method_lock_sha256") and rec.get("method_lock_sha256") != cur_lock_sha:
-                    continue
-                if rec.get("valid") is True:
-                    done_ids.add(rec["job_id"])
-        pending = [j for j in all_jobs if j["job_id"] not in done_ids]
-        if not pending:
-            print(f"[DONE] All {len(all_jobs)} jobs completed in {args.out_dir}.")
+    for wave in range(1, args.max_waves + 1):
+        done = session.existing()
+        if done:
+            current = evaluate_gates(outcomes_path, args.max_interrupt_rate, args.max_ours_har,
+                                     args.max_stc_gap, args.min_common_for_stc_gate, args.enable_stc_gap_gate)
+            if not current["passed"]:
+                print(f"[STOP] Existing checkpoint: {current['stop_reasons']}", file=sys.stderr)
+                return 2
+        if len(done) == len(session.jobs):
+            print(f"[DONE] All {len(done)} jobs verified")
             break
-
-        wave += 1
-        chunk = pending[: args.batch_size]
-        print(f"\n=== Wave {wave}: running {len(chunk)} jobs ({len(done_ids)}/{len(all_jobs)} already done) ===", flush=True)
-
-        with tempfile.TemporaryDirectory(prefix=f"formal88_wave{wave}_") as tmp:
-            tmp_kit = Path(tmp)
-            for item in kit_dir.iterdir():
-                if item.name == "jobs1056.jsonl":
-                    continue
-                dst = tmp_kit / item.name
-                if item.is_dir():
-                    shutil.copytree(item, dst)
-                else:
-                    shutil.copy2(item, dst)
-            (tmp_kit / "jobs1056.jsonl").write_text(
-                "\n".join(json.dumps(j, ensure_ascii=False) for j in chunk) + "\n", encoding="utf-8"
-            )
-            env = dict(os.environ, FORMAL88_KIT=str(tmp_kit))
-            proc = subprocess.run(
-                [sys.executable, "-B", str(ROOT / "experiments" / "formal88_online.py"), "--live", "--out-dir", str(args.out_dir)],
-                input=api_key + "\n",
-                text=True,
-                env=env,
-            )
-            if proc.returncode != 0:
-                print(f"[STOP] formal88_online.py exited with code {proc.returncode} on Wave {wave}.", file=sys.stderr)
-                return proc.returncode
-
+        cmd = [sys.executable, "-B", runner.__file__, "--live", "--out-dir", str(args.out_dir),
+               "--limit", str(args.batch_size)]
+        if plus:
+            cmd.extend(["--data-dir", str(data), "--jobs-file", args.jobs_file or MAIN])
+        proc = subprocess.run(cmd, input=api_key + "\n", text=True)
+        if proc.returncode:
+            return proc.returncode
+        if len(session.existing()) <= len(done):
+            raise RuntimeError("No verified progress")
         gate = evaluate_gates(
             outcomes_path,
             max_interrupt_rate=args.max_interrupt_rate,

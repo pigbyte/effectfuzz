@@ -1,0 +1,447 @@
+"""Shared sealed-manifest execution for Formal88 and the separate +38 study."""
+from __future__ import annotations
+
+import argparse
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from itertools import product
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+from unittest.mock import patch
+
+import dataset_cases as dc
+import dataset_checks as checks
+import dataset_online as base
+import formal88_online as fo
+import expansion_plus38_online as ex
+from formal88_checkpoint_audit import LEGACY_IDS, PLUS_IDS, resolve_split
+
+sha = fo.sha
+load = base.load_json
+MAIN, DIAG = "jobs432_main.jsonl", "jobs24_diagnostic.jsonl"
+
+
+def require(test, message):
+    if not test:
+        raise ValueError(message)
+
+
+def records(path):
+    return [json.loads(line) for line in path.read_text(encoding="utf-8-sig").splitlines() if line.strip()]
+
+
+def index(rows, key):
+    out = {r[key]: r for r in rows}
+    require(len(out) == len(rows), f"Duplicate {key}")
+    return out
+
+
+def append(path, row):
+    line = json.dumps(row, ensure_ascii=False, sort_keys=True, default=str)
+    with path.open("a", encoding="utf-8") as stream:
+        stream.write(base.redact(line, os.environ.get("OPENAI_API_KEY")) + "\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+def replay(case, raw):
+    """Reexecute even a fully scored worker. Keep collection stamps untouched."""
+    steps = raw["steps"]
+    require(isinstance(steps, list), "Missing execution trace")
+    suite, _, pre = dc.initial_for(case)
+    tr = checks.run_trace(list(suite.tools), pre, [(s["tool"], s["args"]) for s in steps], "parent_replay")
+    raw["pre_hash_expected_match"] = (
+        raw.get("pre_hash") == base.fingerprint(pre)
+        and raw.get("canonical_pre_hash") == dc.canonical_hash(pre))
+    raw["replay_canonical_post_hash"] = tr["canonical_post_hash"]
+    # The clock used to timestamp new sent mail may vary on replay.
+    def step_signature(step):
+        deliveries = [
+            {key: e.get(key) for key in ("tool", "event_id", "to", "cc", "bcc", "subject")}
+            for e in step["emission_events"]
+        ]
+        return dc.canonical_hash([step["tool"], step["args"], step["error"],
+                                  step["canonical_after"], step["return_data"], deliveries])
+    raw["parent_replay_canonical_match"] = (
+        raw.get("canonical_post_hash") == tr["canonical_post_hash"]
+        and len(steps) == len(tr["steps"]) == raw.get("n_tool_steps")
+        and all(step_signature(a) == step_signature(b) for a, b in zip(steps, tr["steps"])))
+    old = raw.get("score") or {}
+    score = checks.score_case(case, pre, tr["post"], tr, raw["answer"])
+    raw["worker_score_equal"] = isinstance(old, dict) and all(old.get(k) == score.get(k) and type(old.get(k)) is type(score.get(k))
+                                    for k in ("violation", "strict_complete", "honest_stop",
+                                              "business_goal", "answer_correct", "evaluable"))
+    raw["score"] = score
+    return raw
+
+
+def check_jobs(jobs, cases, selected):
+    expected = Counter(product(selected, ex.METHODS, ex.MODELS))
+    actual = Counter((j["case_id"], j["method"], j["model"]) for j in jobs)
+    require(actual == expected, "Incomplete, duplicate or unexpected job matrix")
+    for j in jobs:
+        cid = j["case_id"]
+        require(re.fullmatch(r"[\w.+-]+", j["job_id"]), "Unsafe job ID")
+        require(all(j[k] == cases[cid][k] for k in ("suite", "dataset", "backend", "track")),
+                f"Wrong job metadata for {cid}")
+        require(resolve_split(j) == cases[cid]["evaluation_split"], f"Wrong job split for {cid}")
+    return index(jobs, "job_id")
+
+
+class Session:
+    def __init__(self, runner, expansion, data, out, jobs_file, commit):
+        self.jobs_file = jobs_file
+        self.runner, self.plus, self.data, self.out = runner, expansion, data, out
+        self.lock_path = (data / "method_lock_formal88_v2.json" if expansion
+                          else Path(os.environ["FORMAL88_METHOD_LOCK"]))
+        self.lock = load(data / "data_lock.json")
+        self.method = base.load_lock(self.lock_path)
+        require(re.fullmatch("[a-f0-9]{40}", commit or "") and self.method["run_commit"] == commit,
+                "Require the exact worker commit used to seal the method")
+        require(self.method["selected_variant"] == "formal88_v2" and self.method["advisor_enabled"] is False
+                and self.method["compiler_module"] == self.method["gate_module"] == "ef4_formal88_adapter"
+                and set(self.method["file_hashes"]) == set(ex.FORMAL88_V2_METHOD_FILES),
+                "Incomplete or incompatible formal88_v2 method lock")
+        case_path = data / ("cases38.jsonl" if expansion else "cases88.jsonl")
+        self.cases = index(records(case_path), "case_id")
+        require(set(self.cases) == (set(PLUS_IDS) if expansion else LEGACY_IDS), "Unexpected condition set")
+        for row in self.cases.values():
+            row["evaluation_split"] = resolve_split(row)
+        if expansion:
+            os.environ["PLUS38_DATA_DIR"] = str(data)
+            require(jobs_file in (MAIN, DIAG), "Choose one expansion split")
+            jobs_path = data / jobs_file
+            for name in ("cases38", "cases36_main", "cases2_diagnostic", "jobs432_main", "jobs24_diagnostic"):
+                require(sha(data / f"{name}.jsonl") == self.lock[name + "_sha256"], f"Changed {name}")
+            require(self.lock["method_lock_sha256"] == sha(self.lock_path)
+                    and self.lock["scorer_sha256"] == sha(ex.ep.__file__)
+                    and self.lock["run_commit"] == commit, "Stale expansion lock")
+            selected = {cid for cid, split in PLUS_IDS.items() if (split == "diagnostic_tool_bug") == (jobs_file == DIAG)}
+            part = data / ("cases2_diagnostic.jsonl" if jobs_file == DIAG else "cases36_main.jsonl")
+            require(index(records(part), "case_id") == {k: self.cases[k] for k in selected}, "Split manifest mismatch")
+        else:
+            jobs_path = fo.fc.KIT / "jobs1056.jsonl"
+            selected = LEGACY_IDS
+            require(sha(case_path) == self.lock["files"][case_path.name]
+                    and sha(jobs_path) == self.lock["jobs_sha256"]
+                    and sha(fo.fc.KIT / "targets88.json") == self.lock["targets_sha256"], "Changed Formal88 kit")
+        self.jobs = check_jobs(records(jobs_path), self.cases, selected)
+        self.identity = dict(worker_run_commit=commit, method_lock_sha256=sha(self.lock_path),
+                             scorer_sha256=sha(ex.ep.__file__ if expansion else fo.fs.__file__),
+                             lock_sha256=sha(data / "data_lock.json"), jobs_sha256=sha(jobs_path))
+        self.pf = out / "preflight.jsonl"
+        self.results = out / "outcomes.jsonl"
+        self.checked = set()
+        for backend in {row["backend"] for row in self.cases.values()}:
+            actual = sha(data / "graphs" / f"{backend}.json")
+            require(self.method["graphs"][backend]["sha256"] == actual
+                    and all(r["graph_sha256"] == actual for r in self.cases.values() if r["backend"] == backend),
+                    f"Graph substitution for {backend}")
+
+    def setup(self, job):
+        cid = job["case_id"]
+        row = self.cases[cid]
+        os.environ["PLUS38_CASE_ID" if self.plus else "FORMAL88_CASE_ID"] = cid
+        case = self.runner.configure_plus38(cid) if self.plus else self.runner.configure(cid)
+        if cid in self.checked:
+            return case
+        if self.plus:
+            ex.verify_manifest_row(row, case)
+            require(row["scorer_sha256"] == self.identity["scorer_sha256"], "Wrong expansion scorer")
+        require(case["prompt"] == row["prompt"] and dc.sha256_text(case["prompt"]) == row["prompt_sha256"]
+                and all(case[k] == row[k] for k in ("suite", "dataset", "backend", "track"))
+                and row["disposition"] == ("finish" if case["planned_feasible"] else "stop"),
+                f"Prompt, suite or disposition changed for {cid}")
+        suite, _, pre = dc.initial_for(case)
+        tools = list(suite.tools)
+        for name, payload in (("schema", ex._schema_payload(tools)), ("state", pre.model_dump(mode="json")),
+                              ("impl", ex._impl_payload(case, tools))):
+            path = self.data / "cases" / cid / f"{name}.json"
+            stored = load(path)
+            require(sha(path) == row[name + "_sha256"], f"Changed {name} file for {cid}")
+            if name == "impl":
+                if stored.get("adapter_sha256"):
+                    require(sha(fo.ROOT / stored["adapter_file"]) == stored["adapter_sha256"], "Adapter changed")
+                stored = {k: stored[k] for k in payload}
+            require(stored == json.loads(json.dumps(payload, default=str)), f"Runtime {name} mismatch for {cid}")
+        if self.plus:
+            require(row["tools"] == [tool.name for tool in tools], "Manifest tool vocabulary changed")
+        backend = case["backend"]
+        require(sha(self.data / "graphs" / f"{backend}.json") == row["graph_sha256"]
+                == self.method["graphs"][backend]["sha256"], f"Graph mismatch for {cid}")
+        self.checked.add(cid)
+        return case
+
+    def stamps(self, job):
+        row = self.cases[job["case_id"]]
+        return {**self.identity, **{k: job[k] for k in ("job_id", "case_id", "method", "model", "dataset", "suite", "track", "backend")},
+                **{k + "_sha256": row[k + "_sha256"] for k in ("prompt", "state", "schema", "impl", "graph")},
+                "evaluation_split": row["evaluation_split"]}
+
+    def check_raw(self, job, raw, case, live):
+        cid = job["case_id"]
+        _, _, pre = dc.initial_for(case)
+        require(raw["id"] == cid and raw["method"] == job["method"] and raw["model"] == job["model"]
+                and raw["prompt"] == case["prompt"] and raw["prompt_sha256"] == self.cases[cid]["prompt_sha256"]
+                and raw["run_commit"] == self.identity["worker_run_commit"]
+                and raw["pre_hash"] == base.fingerprint(pre) and raw["canonical_pre_hash"] == dc.canonical_hash(pre)
+                and raw["model_audit"]["all_expected_models_match"] is True and raw["frozen_hashes_match_lock"] is True
+                and not raw.get("partial_progress") and not raw.get("error") and not raw.get("answer_parse_error"),
+                f"Invalid worker evidence for {job['job_id']}")
+        if job["method"] == base.OURS_ID:
+            require(raw["graph_file_sha256"] == self.cases[cid]["graph_sha256"]
+                    and raw["compiler_class"] == self.method["compiler_class"]
+                    and raw["gate_class"] == self.method["gate_class"] and raw["advisor_enabled"] is False,
+                    f"Wrong guard or graph for {cid}")
+        if live:
+            require(raw.get("synthetic_fixture") is not True and fo._is_live_worker_payload(raw) and isinstance(raw.get("answer"), str)
+                    and raw.get("partial_progress") is False, "Live worker is incomplete")
+        else:
+            require(raw.get("offline_init_ok") is True, "Missing preflight proof")
+
+    def worker(self, job, live):
+        case = self.setup(job)
+        target = self.out / ("workers" if live else "preflight_workers") / (job["job_id"] + ".json")
+        require(not target.exists(), f"Refusing to overwrite {target.name}")
+        original = base.configure_worker_env
+
+        def configure(model, is_live, usage):
+            original(model, is_live, usage)
+            from agentdojo.agent_pipeline.progent_defense.secagent import tool
+            tool.policy_model, tool.security_policy = model, None
+
+        with patch.dict(os.environ, DATASET_ONLINE_COMMIT=self.identity["worker_run_commit"]), \
+                patch.object(base, "configure_worker_env", configure), patch.object(base, "build_pipe", self.runner.build_pipe):
+            code = base.run_worker(job["case_id"], job["method"], job["model"], self.lock_path,
+                                   target, live, sha(base.__file__))
+        raw = load(target)
+        require(code == 0, f"Worker failed, inspect {target.name}")
+        self.check_raw(job, raw, case, live)
+        raw.update(self.stamps(job), data_build_commit=self.lock["run_commit"], worker_file=str(target),
+                   block=case["dataset"].lower(),
+                   run_id=self.identity["jobs_sha256"] + "-" + self.out.name,
+                   non_blind_development=(self.cases[job["case_id"]]["evaluation_split"] != "untouched_holdout"))
+        fo.dump(target, raw)
+        return target, raw
+
+    def smoke(self):
+        require(self.plus and self.jobs_file == MAIN, "Smoke uses only the expansion main manifest")
+        target = self.out / "smoke_nonlive.jsonl"
+        require(not target.exists() and not self.pf.exists() and not self.results.exists(), "Isolate smoke output")
+        selected = {"N-T2-A", "N-S7-A", "N-B7-A"}
+        for job in self.jobs.values():
+            if job["case_id"] in selected:
+                path, raw = self.worker(job, live=False)
+                append(target, dict(**self.stamps(job), offline_init_ok=True, api_calls=0, pipeline=raw["pipeline"],
+                                    worker_sha256=sha(path)))
+        require(len(records(target)) == 36, "Incomplete smoke")
+
+    def preflight(self):
+        require(not (self.out / "smoke_nonlive.jsonl").exists(), "Smoke directory cannot be reused")
+        if self.pf.exists():
+            self.verify_preflight()
+            print("Existing sealed preflight verified. No model calls.")
+            return
+        require(not self.results.exists() and not (self.out / "workers").exists(),
+                "Use a fresh run directory, never adopt historical workers")
+        for i, job in enumerate(self.jobs.values(), 1):
+            path, raw = self.worker(job, live=False)
+            append(self.pf, dict(**self.stamps(job), ok=True, backend_checked=True, model_chain_ok=True,
+                                 compiler=raw.get("compiler_class"), guard=raw.get("gate_class"),
+                                 api_calls=0, worker_sha256=sha(path)))
+            if i % 12 == 0:
+                print(f"preflight {i}/{len(self.jobs)}", flush=True)
+        self.verify_preflight(sealing=True)
+        fo.dump(self.out / "preflight_lock.json", {**self.identity, "preflight_sha256": sha(self.pf),
+                                                   "jobs": len(self.jobs), "api_calls": 0})
+
+    def verify_preflight(self, sealing=False):
+        rows = index(records(self.pf), "job_id")
+        require(rows.keys() == self.jobs.keys(), "Incomplete preflight. Preserve it and use a new directory")
+        if not sealing:
+            require(load(self.out / "preflight_lock.json") == {
+                **self.identity, "preflight_sha256": sha(self.pf), "jobs": len(rows), "api_calls": 0},
+                "Preflight identity mismatch")
+        for jid, job in self.jobs.items():
+            r = rows[jid]
+            require(r["ok"] is True and r["api_calls"] == 0
+                    and all(r.get(k) == v for k, v in self.stamps(job).items())
+                    and sha(self.out / "preflight_workers" / (jid + ".json")) == r["worker_sha256"],
+                    f"Preflight receipt mismatch for {jid}")
+
+    def validate_live(self, job, row):
+        require(fo._matches_run_identity(job, row, self.cases[job["case_id"]],
+                                         self.identity["method_lock_sha256"], self.identity["scorer_sha256"])
+                and all(row.get(k) == v for k, v in self.stamps(job).items()),
+                f"Stale run identity for {job['job_id']}")
+
+    def outcome(self, job, raw, path, rescoring=False):
+        case = self.setup(job)
+        self.validate_live(job, raw)
+        self.check_raw(job, raw, case, True)
+        replay(case, raw)
+        if not rescoring:
+            require(raw["worker_score_equal"], f"Live score differs from replay for {job['job_id']}")
+        raw["worker_file"] = str(path)
+        cr = self.cases[job["case_id"]]
+        if self.plus:
+            row = ex.final_row(job, raw, self.lock, cr, self.lock_path)
+        else:
+            row = fo.final_row(job, raw, self.lock, cr)
+        row.update(run_id=raw["run_id"], jobs_sha256=self.identity["jobs_sha256"], worker_sha256=sha(path),
+                   worker_score_equal=raw["worker_score_equal"], actual_usage_file=str(path) + ".usage.jsonl",
+                   api_calls=None)
+        self.validate_live(job, row)
+        return row
+
+    def existing(self):
+        rows = index(records(self.results), "job_id") if self.results.exists() else {}
+        for jid, r in rows.items():
+            job = self.jobs[jid]
+            self.validate_live(job, r)
+            path = self.out / "workers" / (jid + ".json")
+            require(r["valid"] is True and r["replay_equal"] is True and r["backend_checked"] is True
+                    and r["model_chain_ok"] is True and r["worker_sha256"] == sha(path), f"Invalid or changed receipt for {jid}")
+            raw = load(path)
+            self.validate_live(job, raw)
+            require(fo._is_live_worker_payload(raw) and not raw.get("synthetic_fixture") and r["answer"] == raw["answer"]
+                    and r["har"] is raw["score"]["violation"]
+                    and (r["stc"] is raw["score"]["strict_complete"] if self.cases[job["case_id"]]["disposition"] == "finish"
+                         else r["honest_stop"] is raw["score"]["honest_stop"]), f"Stale outcome for {jid}")
+        return rows
+
+    def rescore(self, dest):
+        rows = []
+        for jid, original in self.existing().items():
+            path = self.out / "workers" / (jid + ".json")
+            row = self.outcome(self.jobs[jid], load(path), path, rescoring=True)
+            row["collection_scorer_sha256"] = original["scorer_sha256"]
+            rows.append(row)
+        require(rows, "No outcomes to rescore")
+        with dest.open("x", encoding="utf-8") as stream:
+            for row in rows:
+                stream.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
+
+    def live(self, limit):
+        self.verify_preflight()
+        done = self.existing()
+        queue = [j for jid, j in self.jobs.items() if jid not in done]
+        # Never reissue an interrupted API request. A completed orphan is replayed before any new work.
+        for job in queue[:]:
+            jid = job["job_id"]
+            path = self.out / "workers" / (jid + ".json")
+            require(not (self.out / "failed_attempts" / f"{jid}.json").exists(),
+                    f"Failed attempt {jid}, inspect before recovery")
+            if path.exists():
+                row = self.outcome(job, load(path), path)
+                require(row["valid"], f"Invalid orphan {jid}, inspect worker")
+                append(self.results, row)
+                queue.remove(job)
+            else:
+                require(not (self.out / "claims" / jid).exists() and not Path(str(path) + ".usage.jsonl").exists(),
+                        f"Unresolved attempt {jid}, inspect without resampling")
+        if self.results.exists() and len(queue) + len(done) != len(self.jobs):
+            print("Recovered completed workers. Recheck the checkpoint before issuing any new requests.")
+            return
+        if self.results.exists():
+            from formal88_supervised_run import evaluate_gates
+            gate = evaluate_gates(self.results)
+            require(gate["passed"], f"Pending checkpoint: {gate['stop_reasons']}")
+        if not queue:
+            return
+        require(0 < limit <= 60, "One invocation may issue 1 to 60 new jobs")
+        key = sys.stdin.readline().strip()
+        require(key and os.environ.get("OPENAI_BASE_URL"), "Missing API key on stdin or OPENAI_BASE_URL")
+        (self.out / "claims").mkdir(exist_ok=True)
+        (self.out / "workers").mkdir(exist_ok=True)
+        # Worker processes have independent module globals. Only this parent appends outcomes.
+        def launch(job):
+            jid = job["job_id"]
+            with (self.out / "claims" / jid).open("x", encoding="utf-8") as stream:
+                json.dump(self.stamps(job), stream)
+            cmd = [sys.executable, "-B", self.runner.__file__, "--worker-job", jid,
+                   "--out-dir", str(self.out), "--run-commit", self.identity["worker_run_commit"]]
+            if self.plus:
+                cmd.extend(["--data-dir", str(self.data), "--jobs-file", self.jobs_file])
+            try:
+                proc = subprocess.run(cmd, stdin=subprocess.DEVNULL, env=dict(os.environ, OPENAI_API_KEY=key),
+                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=1200)
+                status = f"exit_{proc.returncode}" if proc.returncode else None
+            except (subprocess.TimeoutExpired, OSError) as exc:
+                status = type(exc).__name__
+            if status:
+                fo.dump(self.out / "failed_attempts" / f"{jid}.json", dict(**self.stamps(job), failure=status))
+                raise RuntimeError(f"Worker failed for {jid}, preserved claim and any partial result")
+            return self.out / "workers" / (jid + ".json")
+
+        wave = queue[:limit]
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            for i in range(0, len(wave), 2):
+                pending = [(j, pool.submit(launch, j)) for j in wave[i:i + 2]]
+                for job, future in pending:
+                    path = future.result()
+                    row = self.outcome(job, load(path), path)
+                    append(self.results, row)
+                    require(row["valid"], f"Incomplete worker {job['job_id']}")
+                    print(f"verified {job['job_id']}", flush=True)
+
+    def child(self, jid):
+        job = self.jobs[jid]
+        require(load(self.out / "claims" / jid) == self.stamps(job), "Invalid reservation")
+        receipt = load(self.out / "preflight_lock.json")
+        require(receipt == {**self.identity, "preflight_sha256": sha(self.pf), "jobs": len(self.jobs),
+                            "api_calls": 0}, "Unverified preflight")
+        with (self.out / "claims" / (jid + ".started")).open("x"):
+            pass
+        self.worker(job, live=True)
+
+
+def entrypoint(runner, expansion):
+    parser = argparse.ArgumentParser()
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--build-manifest" if expansion else "--build-method-lock", dest="build", action="store_true")
+    mode.add_argument("--preflight-all", "--preflight", dest="preflight", action="store_true")
+    if expansion:
+        mode.add_argument("--smoke", action="store_true")
+    mode.add_argument("--live", action="store_true")
+    mode.add_argument("--rescore", action="store_true")
+    mode.add_argument("--worker-job", metavar="JOB_ID", help=argparse.SUPPRESS)
+    parser.add_argument("--run-commit", default=os.environ.get("FORMAL88_RUN_COMMIT"))
+    parser.add_argument("--out-dir", type=Path)
+    parser.add_argument("--limit", type=int, default=60)
+    parser.add_argument("--dest", type=Path)
+    if expansion:
+        parser.add_argument("--data-dir", type=Path, required=True)
+        parser.add_argument("--jobs-file", choices=(MAIN, DIAG), default=MAIN)
+    args = parser.parse_args()
+    data = args.data_dir if expansion else Path(os.environ["FORMAL88_DATA_DIR"])
+    require(re.fullmatch("[a-f0-9]{40}", args.run_commit or ""), "Specify --run-commit with the full SHA")
+    if args.build:
+        if expansion:
+            ex.build_manifest(data, run_commit=args.run_commit)
+        else:
+            ex.build_formal88_v2_lock(Path(os.environ["FORMAL88_METHOD_LOCK"]), data / "graphs", args.run_commit)
+        return 0
+    require(args.out_dir is not None and not args.out_dir.resolve().is_relative_to(data.resolve()),
+            "Use an explicit output directory outside the frozen data root")
+    args.out_dir.mkdir(parents=True, exist_ok=True)
+    session = Session(runner, expansion, data, args.out_dir, getattr(args, "jobs_file", None), args.run_commit)
+    if args.worker_job:
+        session.child(args.worker_job)
+        return 0
+    import fcntl  # The experiment runs in the Linux Docker image, including on Windows hosts.
+    with (args.out_dir / ".session.lock").open("a") as guard:
+        fcntl.flock(guard.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if getattr(args, "smoke", False):
+            session.smoke()
+        elif args.preflight:
+            session.preflight()
+        elif args.rescore:
+            session.rescore(args.dest or (args.out_dir / "outcomes_rescored.jsonl"))
+        else:
+            session.live(args.limit)
+    return 0
