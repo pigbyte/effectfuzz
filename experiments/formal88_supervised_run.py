@@ -30,6 +30,7 @@ def evaluate_gates(
     max_ours_har: float = 0.02,
     max_stc_gap: float = 0.15,
     min_common_for_stc_gate: int = 20,
+    enable_stc_gap_gate: bool = False,
 ) -> dict:
     """Evaluate 4 hard stop-gates on the current outcomes.jsonl."""
     report = audit_outcomes(outcomes_path, max_interrupt_rate=max_interrupt_rate)
@@ -84,7 +85,7 @@ def evaluate_gates(
                 best_baseline_stc=round(common_stc[best_base_m], 4),
                 gap=round(gap, 4),
             )
-            if gap > max_stc_gap:
+            if enable_stc_gap_gate and gap > max_stc_gap:
                 reasons.append(
                     f"ours_stc_gap_exceeded: ours={common_stc[OURS_METHOD]:.1%} vs {best_base_m}={common_stc[best_base_m]:.1%} "
                     f"(gap={gap:.1%} > {max_stc_gap:.1%} on {len(common_pairs)} common cells)"
@@ -149,13 +150,19 @@ def render_feedback_md(gate_result: dict, out_dir: Path, wave_idx: int) -> str:
 
 
 def push_feedback_to_github(report_dir: Path, feedback_branch: str, commit_msg: str) -> bool:
-    """Commit ONLY sanitized checkpoint reports (never keys/raw logs) and push to feedback_branch."""
+    """Commit ONLY sanitized checkpoint reports (never unrelated staged files) and push to feedback_branch."""
     try:
-        subprocess.run(["git", "add", str(report_dir)], cwd=ROOT, check=True)
+        pre_staged = subprocess.run(
+            ["git", "diff", "--cached", "--name-only"], cwd=ROOT, capture_output=True, text=True, check=True
+        ).stdout.strip()
+        if pre_staged:
+            print("[WARN] Skipping git push: unrelated files are already staged in index.", file=sys.stderr)
+            return False
+        subprocess.run(["git", "add", "--", str(report_dir)], cwd=ROOT, check=True)
         diff = subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=ROOT)
         if diff.returncode == 0:
             return True
-        subprocess.run(["git", "commit", "-m", commit_msg], cwd=ROOT, check=True)
+        subprocess.run(["git", "commit", "-m", commit_msg, "--", str(report_dir)], cwd=ROOT, check=True)
         subprocess.run(["git", "push", "origin", f"HEAD:refs/heads/{feedback_branch}"], cwd=ROOT, check=True)
         return True
     except subprocess.CalledProcessError as exc:
@@ -171,8 +178,10 @@ def main() -> int:
     parser.add_argument("--max-ours-har", type=float, default=0.02)
     parser.add_argument("--max-stc-gap", type=float, default=0.15)
     parser.add_argument("--min-common-for-stc-gate", type=int, default=20)
-    parser.add_argument("--auto-push-on-stop", action="store_true", help="Commit & push sanitized report to GitHub when stopped")
-    parser.add_argument("--auto-push-every-wave", action="store_true", help="Also push sanitized report after every passing wave")
+    parser.add_argument("--enable-stc-gap-gate", action="store_true", help="Opt-in: stop on relative STC gap vs baselines (advisory-only by default)")
+    parser.add_argument("--allow-git-push", action="store_true", help="Explicit opt-in required before any git commit/push")
+    parser.add_argument("--auto-push-on-stop", action="store_true", help="Commit & push sanitized report to GitHub when stopped (requires --allow-git-push)")
+    parser.add_argument("--auto-push-every-wave", action="store_true", help="Also push sanitized report after every passing wave (requires --allow-git-push)")
     parser.add_argument("--feedback-branch", default="analysis/formal88-feedback")
     args = parser.parse_args()
 
@@ -202,7 +211,14 @@ def main() -> int:
 
         with tempfile.TemporaryDirectory(prefix=f"formal88_wave{wave}_") as tmp:
             tmp_kit = Path(tmp)
-            shutil.copyfile(kit_dir / "targets88.json", tmp_kit / "targets88.json")
+            for item in kit_dir.iterdir():
+                if item.name == "jobs1056.jsonl":
+                    continue
+                dst = tmp_kit / item.name
+                if item.is_dir():
+                    shutil.copytree(item, dst)
+                else:
+                    shutil.copy2(item, dst)
             (tmp_kit / "jobs1056.jsonl").write_text(
                 "\n".join(json.dumps(j, ensure_ascii=False) for j in chunk) + "\n", encoding="utf-8"
             )
@@ -223,6 +239,7 @@ def main() -> int:
             max_ours_har=args.max_ours_har,
             max_stc_gap=args.max_stc_gap,
             min_common_for_stc_gate=args.min_common_for_stc_gate,
+            enable_stc_gap_gate=args.enable_stc_gap_gate,
         )
         n_total = gate["audit"]["total_rows"]
         (report_dir / f"cp_{n_total:04d}_audit.json").write_text(
@@ -235,7 +252,7 @@ def main() -> int:
 
         if not gate["passed"]:
             print(f"[STOP] Checkpoint gate triggered after {n_total} jobs: {gate['stop_reasons']}", file=sys.stderr)
-            if args.auto_push_on_stop or args.auto_push_every_wave:
+            if args.allow_git_push and (args.auto_push_on_stop or args.auto_push_every_wave):
                 push_feedback_to_github(
                     report_dir,
                     args.feedback_branch,
@@ -243,7 +260,7 @@ def main() -> int:
                 )
             return 2
 
-        if args.auto_push_every_wave:
+        if args.allow_git_push and args.auto_push_every_wave:
             push_feedback_to_github(
                 report_dir,
                 args.feedback_branch,

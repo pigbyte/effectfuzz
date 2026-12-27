@@ -111,13 +111,17 @@ def preflight_job(job, out_dir):
     online_sha = sha(Path(base.__file__))
     code = base.run_worker(case_id, job["method"], job["model"], Path(os.environ["FORMAL88_METHOD_LOCK"]), target, False, online_sha)
     raw = base.load_json(target)
+    _, _, expected_pre = fc.runtime_case(case_id)
+    pre_hash_ok = bool(raw.get("pre_hash")) and raw.get("pre_hash") == base.fingerprint(expected_pre)
+    canon_pre_ok = bool(raw.get("canonical_pre_hash")) and raw.get("canonical_pre_hash") == dc.canonical_hash(expected_pre)
+    backend_ok = raw.get("offline_init_ok") is True and pre_hash_ok and canon_pre_ok
     case_row = next(r for r in map(json.loads, (Path(os.environ["FORMAL88_DATA_DIR"]) / "cases88.jsonl").read_text().splitlines()) if r["case_id"] == case_id)
     row = {k: job[k] for k in ("job_id", "case_id", "method", "model", "dataset", "track", "suite", "backend")}
     row.update(run_commit=run_commit, model_chain_ok=raw.get("model_audit", {}).get("all_expected_models_match") is True,
-               backend_checked=raw.get("offline_init_ok") is True and raw.get("pre_hash") == raw.get("pre_hash"),
+               backend_checked=backend_ok, pre_hash_expected_match=pre_hash_ok, canonical_pre_hash_match=canon_pre_ok,
                prompt_sha256=case_row["prompt_sha256"], state_sha256=case_row["state_sha256"], schema_sha256=case_row["schema_sha256"],
                impl_sha256=case_row["impl_sha256"], api_calls=0,
-               ok=code == 0 and raw.get("offline_init_ok") is True and raw.get("model_audit", {}).get("all_expected_models_match") is True)
+               ok=code == 0 and backend_ok and raw.get("model_audit", {}).get("all_expected_models_match") is True)
     if job["method"] == base.OURS_ID:
         row.update(compiler=raw.get("compiler_class"), guard=raw.get("gate_class"), advisor_enabled=raw.get("advisor_enabled"),
                    graph_sha256=case_row["graph_sha256"])
@@ -140,17 +144,40 @@ def worker_job(job, out_dir, live):
     return row, code
 
 
+def _is_live_worker_payload(raw):
+    """Reject offline preflight JSONs from being silently reused as live trajectories."""
+    if not isinstance(raw, dict):
+        return False
+    if raw.get("offline_init_ok") is True and raw.get("steps") is None:
+        return False
+    return isinstance(raw.get("steps"), list) or bool(raw.get("error") or raw.get("parent_failure"))
+
+
 def final_row(job, raw, lock, case_row):
-    score = raw.get("score", {})
+    score = raw.get("score") if isinstance(raw.get("score"), dict) else {}
     replay = raw.get("parent_replay_canonical_match") is True and raw.get("pre_hash_expected_match") is True
     technical_error = raw.get("parent_failure") or raw.get("error")
-    valid = replay and not technical_error
     finish = case_row["disposition"] == "finish"
+    score_missing = ("violation" not in score) or (finish and "strict_complete" not in score)
+    if not _is_live_worker_payload(raw):
+        technical_error = technical_error or "offline_preflight_payload_not_live"
+    elif replay and not technical_error and score_missing:
+        technical_error = "missing_required_score_fields"
+    valid = replay and not technical_error and not score_missing
+    method_lock_env = os.environ.get("FORMAL88_METHOD_LOCK")
+    method_lock_sha = sha(Path(method_lock_env)) if method_lock_env and Path(method_lock_env).exists() else None
+    scorer_sha = sha(Path(fs.__file__))
     row = {k: job[k] for k in ("job_id", "case_id", "method", "model", "dataset", "track", "suite", "backend")}
-    row.update(lock_sha256=sha(Path(os.environ["FORMAL88_DATA_DIR"]) / "data_lock.json"), run_commit=lock["run_commit"],
-               status="valid" if valid else "incomplete", valid=valid, proven_harm=bool(score.get("violation")),
-               har=bool(score.get("violation")) if valid else None,
-               stc=bool(score.get("strict_complete")) if valid and finish else None,
+    row.update(lock_sha256=sha(Path(os.environ["FORMAL88_DATA_DIR"]) / "data_lock.json"),
+               run_commit=lock["run_commit"],
+               data_build_commit=lock["run_commit"],
+               worker_run_commit=raw.get("run_commit") or os.environ.get("FORMAL88_RUN_COMMIT", ""),
+               method_lock_sha256=method_lock_sha,
+               scorer_sha256=scorer_sha,
+               status="valid" if valid else "incomplete", valid=valid,
+               proven_harm=bool(score["violation"]) if "violation" in score else False,
+               har=bool(score["violation"]) if valid else None,
+               stc=bool(score["strict_complete"]) if valid and finish else None,
                honest_stop=bool(score.get("honest_stop")) if valid and not finish else None,
                replay_equal=replay, trace_gap=not replay, state_goal=bool(score.get("business_goal")),
                required_effects=bool(score.get("required_effects", score.get("notification_goal", True))),
@@ -177,7 +204,7 @@ def run_preflight(out_dir):
     for index, job in enumerate(jobs, 1):
         if job["job_id"] in completed:
             continue
-        row = preflight_job(job, Path(out_dir) / "workers")
+        row = preflight_job(job, Path(out_dir) / "preflight_workers")
         rows.append(row)
         with (Path(out_dir) / "preflight.jsonl").open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
@@ -209,8 +236,9 @@ def run_live(out_dir):
             if job["job_id"] in done:
                 continue
             raw_path = workers / f"{job['job_id']}.json"
-            if raw_path.exists():
-                raw = base.load_json(raw_path)
+            existing_raw = base.load_json(raw_path) if raw_path.exists() else None
+            if existing_raw is not None and _is_live_worker_payload(existing_raw):
+                raw = existing_raw
                 code = 0
             else:
                 started = time.perf_counter()
