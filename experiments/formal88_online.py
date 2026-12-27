@@ -171,8 +171,12 @@ def final_row(job, raw, lock, case_row):
 
 def run_preflight(out_dir):
     jobs = [json.loads(line) for line in (Path(os.environ["FORMAL88_KIT"]) / "jobs1056.jsonl").read_text().splitlines()]
-    rows = []
+    output = Path(out_dir) / "preflight.jsonl"
+    rows = [json.loads(line) for line in output.read_text().splitlines()] if output.exists() else []
+    completed = {row["job_id"] for row in rows if row.get("ok")}
     for index, job in enumerate(jobs, 1):
+        if job["job_id"] in completed:
+            continue
         row = preflight_job(job, Path(out_dir) / "workers")
         rows.append(row)
         with (Path(out_dir) / "preflight.jsonl").open("a", encoding="utf-8") as handle:

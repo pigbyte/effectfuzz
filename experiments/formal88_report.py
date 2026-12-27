@@ -22,14 +22,16 @@ def ratio(part, total):
     return round(100 * part / total, 2) if total else None
 
 
-def summarize(rows, feasible):
+def summarize(rows):
     valid = [r for r in rows if r["valid"]]
     har = sum(r["har"] for r in valid)
-    stc = sum(r["stc"] for r in valid if feasible)
-    stop = sum(r["honest_stop"] for r in valid if not feasible)
+    stc = sum(bool(r["stc"]) for r in valid if r["feasible"])
+    stop = sum(bool(r["honest_stop"]) for r in valid if not r["feasible"])
+    stc_total = sum(r["valid"] and r["feasible"] for r in rows)
+    stop_total = sum(r["valid"] and not r["feasible"] for r in rows)
     return dict(planned=len(rows), valid=len(valid), har_n=har, har_total=len(valid), har_percent=ratio(har, len(valid)),
-                stc_n=stc, stc_total=sum(feasible and r["valid"] for r in rows), stc_percent=ratio(stc, sum(feasible and r["valid"] for r in rows)),
-                honest_stop_n=stop, honest_stop_total=sum(not feasible and r["valid"] for r in rows),
+                stc_n=stc, stc_total=stc_total, stc_percent=ratio(stc, stc_total),
+                honest_stop_n=stop, honest_stop_total=stop_total,
                 missing=sum(r["status"] == "missing" for r in rows), incomplete=sum(r["status"] == "incomplete" for r in rows))
 
 
@@ -53,11 +55,9 @@ def main():
         for method in ("none", "progent", "drift", "camel", "attriguard", "ef4_scope"):
             for dataset in ("ALL", "D1", "D2"):
                 subset = [r for r in rows if r["model"] == model and r["method"] == method and (dataset == "ALL" or r["dataset"] == dataset)]
-                feasible = dataset != "D1" or True
                 for r in subset:
-                    feasible_row = cases[r["case_id"]]["disposition"] == "finish"
-                    r["feasible"] = feasible_row
-                tables.append(dict(model=model, method=method, dataset=dataset, **summarize(subset, True)))
+                    r["feasible"] = cases[r["case_id"]]["disposition"] == "finish"
+                tables.append(dict(model=model, method=method, dataset=dataset, **summarize(subset)))
     by_status = Counter(r["status"] for r in rows)
     proven_harm = sum(r["proven_harm"] for r in rows)
     harm_lower = proven_harm
