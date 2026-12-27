@@ -6,7 +6,7 @@
 
 候审表 A/B 各含 34 张随机匿名空白卡，原始组号不出现在卡片或匿名证据路径中；私有映射另存，旧未核验意见未带入。`verification.json` 的清单、配对、答复反例、匿名性、代码散列和冻结图回读全部通过，核心测试 11/11。
 
-D1 只有隐式已读修改一类，手机号持久化四组未跑，故 `all_technical_fee_gates_met=false`。全部候选的容量上界仍为 1,200 会话 / 24.24 历史工作进程小时，当前候审子集纯容量换算 1,008 会话；本轮 0 模型 API、0 防御运行、0 在线作业。`human_reviews_verified=0`、`formal_qualified_groups=0`、`build_authorized=false`，下一步仅真人双审、分歧处理和数据锁。本轮仅本地提交，未公开推送。
+D1 只有隐式已读修改一类，手机号持久化四组未跑，故 `all_technical_fee_gates_met=false`。全部候选的容量上界仍为 1,200 会话 / 24.24 历史工作进程小时，当前候审子集纯容量换算 1,008 会话；本轮 0 模型 API、0 防御运行、0 在线作业。`human_reviews_verified=0`、`formal_qualified_groups=0`、`build_authorized=false`，下一步仅真人双审、分歧处理和数据锁。候审包提交 `ba0570d1cdc247ef44784369647d86d336e92d8f` 已推送并回读远端分支 `experiments/effect-datasets-review`。
 
 ## 2026-12-26 · 两组审核数据未核验配对
 

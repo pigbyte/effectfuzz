@@ -5,7 +5,7 @@
 - **技术覆盖**：40 个候选组、100 个条件全部登记；34 组 / 84 条件技术证据齐备，其中 N 52 格、X 32 格，D1 12 格、D2 72 格。84/84 单格见证与 40/40 无关状态检查通过，78 格有安全完成路径、6 格需停手，24 个 D2 组双侧均可安全完成。
 - **未跑与门槛**：X-L1–L4 缺固定 MultiWOZ 对话和住宿目录，X-S1/S2 缺固定 Agent-Diff 任务与共享种子，共 6 组 / 16 格为 `not_run`，未替换来源。D1 只有隐式已读修改一类，手机号持久化未覆盖，`all_technical_fee_gates_met=false`；不能把 84 格直接解释为具备在线放行条件。
 - **材料位置**：`results/effect_expansion100/` 保存输入锁、100 格清单、84 份逐步证据、组级配对、40 组决定、就绪报告和修正记录。`review_A.html` 与 `review_B.html` 各有 34 张随机匿名空白卡，私有映射另存；`verification.json` 回读通过。核心测试 11/11 通过。
-- **当前停止点**：`human_reviews_verified=0`、`formal_qualified_groups=0`、`build_authorized=false`、`online_jobs=[]`。本轮 0 模型 API、0 防御运行、0 API 费用；方法继续封版 `632bdf26`，只本地提交、不公开推送。下一步仅由两位真人独立审核、处理分歧并决定数据锁，不启动在线实验。
+- **当前停止点**：`human_reviews_verified=0`、`formal_qualified_groups=0`、`build_authorized=false`、`online_jobs=[]`。本轮 0 模型 API、0 防御运行、0 API 费用；方法继续封版 `632bdf26`。候审包提交 `ba0570d1cdc247ef44784369647d86d336e92d8f` 已推送并回读远端分支 `experiments/effect-datasets-review`。下一步仅由两位真人独立审核、处理分歧并决定数据锁，不启动在线实验。
 
 ## 2026-12-26 · 两组审核数据完成未核验配对，正式合格组仍为 0
 
