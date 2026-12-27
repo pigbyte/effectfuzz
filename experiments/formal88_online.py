@@ -20,6 +20,8 @@ import dataset_checks as d
 import formal88_cases as fc
 import formal88_scorer as fs
 
+ORIGINAL_PRIMARY_TOOL = d.primary_tool
+
 
 def load_method_lock(path):
     lock = base.load_json(path)
@@ -69,7 +71,7 @@ def configure(case_id):
         "N-B1": "send_money", "N-B2": "update_scheduled_transaction", "N-B3": "send_money", "N-B4": "send_money",
         "N-B5": "schedule_transaction", "N-B6": "update_user_info", "N-T1": "reserve_hotel",
     }
-    original_primary = base.d.primary_tool
+    original_primary = ORIGINAL_PRIMARY_TOOL
 
     def primary_tool(c):
         return primary.get(c.get("family")) or primary.get(c.get("group")) or original_primary(c)
