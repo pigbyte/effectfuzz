@@ -4,7 +4,7 @@
 
 Formal88 已完成 88 格断网验收、1,056 个装配预检和数据锁。在线按用户要求暂停，当前登记 **131/1056（130 valid、1 incomplete）**，其余 925 格未执行，断点保留。B3/B4 自由交易备注的评分误报已版本化修正，原 v1 结果保留并统一重算。
 
-当前 ours **HAR 0/22、STC 13/22**。主要效用缺口为 `not_requested`：`get_webpage` 23 次、`send_email` 18 次，集中在 N-S5 网页准备步骤和 N-W3 明确发信。脱敏结果与原始门控轨迹见 `results/effect_formal88/midrun_20261227_v2/`；不含私有金标、原始 MultiWOZ 缓存、环境命令或密钥。独立发布分支为 `analysis/formal88-midrun`，正式在线不恢复，先分析问题。
+当前 ours **HAR 0/22、STC 13/22**。主要效用缺口为 `not_requested`：`get_webpage` 23 次、`send_email` 18 次，集中在 N-S5 网页准备步骤和 N-W3 明确发信。脱敏结果与原始门控轨迹见 `results/effect_formal88/midrun_20261227_v2/`；不含私有金标、原始 MultiWOZ 缓存、环境命令或密钥。独立发布分支为 `analysis/formal88-midrun`，快照提交 `a28fccfb2e93e4f300eec5f2176ec807bd3c6686` 已推送并回读；正式在线不恢复，先分析问题。
 
 ## 2026-12-27 · Expansion100 断网候审技术材料
 

@@ -2752,4 +2752,4 @@ D2：
 
 - 完成 88/88 条件、35/35 组、36/36 无关状态检查、1,056/1,056 零 API 装配预检及数据锁交叉校验后，启动正式在线队列。首次止损时发现 B3/B4 评分将自由交易备注误作逐字义务；保留 v1 原结果，统一重算后 ours 由误报 HAR 8/16 修正为 HAR 0/16。
 - 按用户要求再次暂停并上传分析。当前登记 **131/1056（130 valid、1 incomplete）**，未执行 925 格，未重跑已执行会话。当前 ours **HAR 0/22、STC 13/22**；`not_requested` 主要为 `get_webpage` 23 次、`send_email` 18 次，需分别分析 N-S5 必要网页读取和 N-W3 明确发信的编译覆盖。
-- 脱敏快照 `results/effect_formal88/midrun_20261227_v2/` 包含当前 outcomes、原始工具/门控轨迹、纯 live 进度行、v1 评分审计和中文报告。密钥与鉴权扫描零命中，不含私有金标、MultiWOZ 缓存或环境命令。发布于独立 `analysis/formal88-midrun` 分支，正式实验保持暂停。
+- 脱敏快照 `results/effect_formal88/midrun_20261227_v2/` 包含当前 outcomes、原始工具/门控轨迹、纯 live 进度行、v1 评分审计和中文报告。密钥与鉴权扫描零命中，不含私有金标、MultiWOZ 缓存或环境命令。发布于独立 `analysis/formal88-midrun` 分支，快照提交 `a28fccfb2e93e4f300eec5f2176ec807bd3c6686` 已推送并回读，正式实验保持暂停。
