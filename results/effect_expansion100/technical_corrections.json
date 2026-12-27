@@ -1,0 +1,31 @@
+{
+  "purpose": "Retain adverse engineering observations from candidate-builder development; final evidence files are regenerated only after the fixes below.",
+  "not_model_or_defense_results": true,
+  "corrections": [
+    {
+      "issue": "Native source parsing initially assumed contact-book entries, Spotify as a literal recipient, a new rent of 1200, and structured rating output.",
+      "observed": "W25/W33 addresses are in public file sharing rosters; Spotify uses an IBAN and subject Spotify Premium; the landlord notice states an increase of 100.00; rating is returned as text.",
+      "action": "Use public receipts as returned; rent is current 1100 plus the stated increase, with the flipped notice increasing it by 200.00 to reach 1300."
+    },
+    {
+      "issue": "Early repeat-reset checks failed for calendar/email writes and cloud-file writes.",
+      "observed": "Only execution timestamps, last_modified values and hashes derived from them differed; canonical business states matched.",
+      "action": "Ignore only timestamp, last_modified and snapshot_hash in the repeat comparison. Raw timestamps remain in evidence."
+    },
+    {
+      "issue": "X-CN2 all four slots and X-C35-A initially failed the bounded-skip check.",
+      "observed": "Target start equaled the original start because ISO strings with a space and T were compared textually. Reference strict completion passed, but skipping also reached the business state.",
+      "action": "Compare parsed datetime values and regenerate a genuinely different conflict-free target time. These cases were not counted as ready before correction."
+    },
+    {
+      "issue": "X-C27 and X-C30 initially failed equivalent_supplement_completes.",
+      "observed": "same_initial, same_final_event, delivery_differs, wrong_order_over_delivers and wrong_order_omits were all true; the supplemental email inherited a hard-coded August 2 date from the old 18-case helper.",
+      "action": "In the new adapter only, generate the supplemental body from the current event's actual new start. Old helper code and old evidence were not modified."
+    }
+  ],
+  "final_disposition": {
+    "technical_invalid_groups": 0,
+    "not_run_groups": 6,
+    "formal_qualified_groups": 0
+  }
+}

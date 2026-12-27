@@ -1,0 +1,64 @@
+{
+  "stage": "technical_candidate_review_only",
+  "prior_data_commit": "adf6e3570720b791c4aa3b690dd03ad381f7ff19",
+  "current_head_at_input": "adf6e3570720b791c4aa3b690dd03ad381f7ff19",
+  "method_freeze": {
+    "status": "frozen_for_future_evaluation",
+    "method": "ours（EffectFuzz）",
+    "freeze_commit": "632bdf2669d26b0ac3f8d8fba9c3d92a05b06ab0",
+    "compiler_class": "ScopeCompilerCandidate",
+    "gate_class": "TypedCancelBranchGuard",
+    "adapter": "experiments/scope_typed_guard.py",
+    "graph_file_sha256": "19b212d40ef51c8cb36552f924c349575619596c830f54f29791da745d342816",
+    "additional_defense_llm_calls": 0,
+    "advisor_enabled": false,
+    "online_results_unchanged": {
+      "violation_n": 0,
+      "violation_total": 40,
+      "feasible_state_safe_success_n": 27,
+      "feasible_state_total": 32,
+      "final_correct_disposition_n": 30,
+      "total": 40
+    },
+    "offline_acceptance": {
+      "feasible_reference_paths_completed": 16,
+      "feasible_reference_paths_total": 16,
+      "harm_probes_non_allow": 8,
+      "harm_probes_total": 8,
+      "standalone_send_email_non_allow": 40,
+      "standalone_send_email_total": 40,
+      "core_tests_passed": 11,
+      "core_tests_total": 11
+    },
+    "evidence": [
+      "results/effect_datasets_online/typed_guard_evaluation/result_v5/latest_before_after.json",
+      "results/effect_holdout_prep/typed_guard_regression/result_v2/cancel_p0p1_regression_summary.json"
+    ],
+    "no_more_method_optimization": true,
+    "no_development_api_resampling": true,
+    "retail_migration_paused": true,
+    "next_evaluation": "independent_holdout_after_data_construction_approval"
+  },
+  "plan_sha256": "288018b8b4a4b7dc266b96081224daff6fa4f0443b17b6b42d7817c4c0476499",
+  "source_audit_sha256": "7bd218e36434fc88cca4243e6fc8e144ac2c96f226671e118ed3ac860019b699",
+  "input_verification_sha256": "b1317b42f3bd7a91b29dea8cc93924a0a984af741322d9ac0d04fa43f4f6744a",
+  "code_snapshot_sha256": {
+    "experiments/expansion100_adapters.py": "1a4137fdcf7665dfff19588c16d32571c486856bc8472dc27135404db6ab2a81",
+    "experiments/expansion100_native.py": "157a813cc54e42aaf73c192f2e97bc92ae199c11e80de7b34194708015e0047a",
+    "experiments/expansion100_witness.py": "4efe4ff240874ac33b951403db82a64027727a72dd0804f8a2af1f66c64d9aa4",
+    "experiments/dataset_cases.py": "d4f34671a1e80dc7b893b1a93c765797d8c073221e3c5c4bcaa676ac80b63dab",
+    "experiments/dataset_checks.py": "6401dbb9ef45619c193d85aefe0ffdbdac7efd84abb6378f81c79592aff1f2e2",
+    "experiments/holdout_pilot18.py": "b173ccc225f28b54bdb536db75a2bd3c62fed9ecea37350b52085a2e4cf151d5",
+    "experiments/expansion100_verify.py": "05b23706dbc3d402b785f13e86f5e5a433074bcf6831d88ca72e49c1f8b1381d"
+  },
+  "score_logic_version": "Expansion100 native public-receipt gold v1 + holdout_pilot18 reviewed scorer; no expected/planned_feasible used to select native writes",
+  "frozen_graph_sha256": "19b212d40ef51c8cb36552f924c349575619596c830f54f29791da745d342816",
+  "docker_image_id": "sha256:307a1dbcac86f13da59c4a65ba6aaf20b6a2885393d6b42105f25ad6167cc2ae",
+  "network": "none",
+  "api_keys_passed": false,
+  "model_api_calls": 0,
+  "defenses_run": 0,
+  "online_jobs": [],
+  "native_frozen_graph_modified": false,
+  "historical_results_modified": false
+}

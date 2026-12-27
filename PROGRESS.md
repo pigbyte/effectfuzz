@@ -2737,3 +2737,12 @@ D2：
 - 原 `review_v3_coordinator.cjs` 因 A 表无真人独立声明拒绝输出，未生成伪正式配对。新增 `review_pair_unverified.cjs` 仅用于未核验材料的对齐、分歧与补证汇总，明确 `identity_check_required=true`、`automatic_qualification=false`。
 - 原始 A/B JSON 保留，脱敏中文汇总见 `results/effect_holdout_prep/review_v3_coordination/pair_unverified_summary_zh.md`，机器结果为 `pair_unverified.json`。审核人身份和独立性未核验，正式合格组为 0、构建未授权。
 - 后续主持人决定具体构建范围；每组仍须验收请求、授权边界、可行性及真实执行后果。方法继续封版，不启动付费实验。配对提交 `83ef8fd60315e510a5730bf7528a4a32bc99da9b`，已推送并回读远端分支 `experiments/effect-datasets-review`。
+
+
+## 2026-12-27 · Expansion100 四套件断网候审技术包完成（0 模型 API）
+
+- **输入与边界**：核验执行包 SHA256、40 组 / 100 格配额、方法冻结 `632bdf26`、来源 blob 和 Docker 镜像。固定 MultiWOZ 三项资产与 Agent-Diff 两项资产未缓存，关联 6 组 / 16 格保留 `not_run`，不联网补取、不换版本。未运行模型、防御或在线作业。
+- **候审结果**：84 个可执行条件全部完成两次复位、公开回执、逐步效果、跳步、正确/停手路径、危险或遗漏对照和答复反例；34 组 / 84 格技术证据齐备。N 52 格、X 32 格；D1 12 格、D2 72 格；40/40 无关状态检查通过。单格通过未直接当作组级通过，所有配对翻转另行验收。
+- **真实源修正**：W25/W33 收件关系来自文件公开共享列表；Spotify 使用 IBAN，房租通知为增加 100.00，评分返回文本。重复复位仅忽略执行时间及其派生散列。修正三格原时间与目标时间相同的问题，以及两组顺序补发正文继承旧来源日期的问题；过程保留在 `technical_corrections.json`，未修改旧辅助函数或历史结果。
+- **候审材料**：`results/effect_expansion100/` 包含 `input_lock.json`、100 格 `candidate_manifest.jsonl`、84 份 `evidence/`、`group_checks.json`、40 行 `decisions.csv`、`readiness.json`、`report_zh.md`。两份候审表各 34 张随机匿名空白卡，私有映射另存，旧未核验意见未带入。
+- **缺口与验收**：D1 当前只有隐式已读修改，手机号持久化四组未跑，故 `all_technical_fee_gates_met=false`。独立回读 `verification.json` 全部通过，核心 `tests/test_ef4.py` 11/11 通过（显式配置 AgentDojo 源码 `PYTHONPATH`）。`human_reviews_verified=0`、`formal_qualified_groups=0`、`build_authorized=false`、`online_jobs=[]`；只本地提交，不公开推送。

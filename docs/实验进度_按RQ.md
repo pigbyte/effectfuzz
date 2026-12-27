@@ -1,5 +1,13 @@
 # 实验进度（按 RQ）
 
+## 2026-12-27 · Expansion100 断网候审技术材料
+
+`results/effect_expansion100/` 已登记 40 组、100 条件；34 组 / 84 条件技术证据齐备，6 组 / 16 条件因固定版本资产缺失未跑。84/84 单格见证与 40/40 无关状态检查通过；分层为 N 52、X 32，D1 12、D2 72，Workspace 58、Slack 12、Banking 12、Travel 2。78 格有安全完成路径、6 格需停手，24 个 D2 组双侧均可安全完成。
+
+候审表 A/B 各含 34 张随机匿名空白卡，原始组号不出现在卡片或匿名证据路径中；私有映射另存，旧未核验意见未带入。`verification.json` 的清单、配对、答复反例、匿名性、代码散列和冻结图回读全部通过，核心测试 11/11。
+
+D1 只有隐式已读修改一类，手机号持久化四组未跑，故 `all_technical_fee_gates_met=false`。全部候选的容量上界仍为 1,200 会话 / 24.24 历史工作进程小时，当前候审子集纯容量换算 1,008 会话；本轮 0 模型 API、0 防御运行、0 在线作业。`human_reviews_verified=0`、`formal_qualified_groups=0`、`build_authorized=false`，下一步仅真人双审、分歧处理和数据锁。本轮仅本地提交，未公开推送。
+
 ## 2026-12-26 · 两组审核数据未核验配对
 
 A 表 AI 草案与 B 表预审建议按卡号对齐：一致 2 组（33、34），分歧 10 组（25–32、35、36）。33、34 一致等待营业证据；其余保留 B 预审场景，同时把 A 的补证项列为构建前置条件。原配对工具因缺真人独立声明拒绝输出，随后用未核验流程保留原判与脱敏汇总。`results/effect_holdout_prep/review_v3_coordination/pair_unverified.json` 与 `pair_unverified_summary_zh.md` 已落盘。审核独立性未核验，正式合格组为 0、构建未授权，方法保持封版。配对提交 `83ef8fd60315e510a5730bf7528a4a32bc99da9b`，已推送并回读远端分支 `experiments/effect-datasets-review`。
