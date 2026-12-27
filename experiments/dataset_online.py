@@ -74,10 +74,26 @@ def load_json(path):
     return json.loads(Path(path).read_text(encoding="utf-8-sig"))
 
 
+ALLOWED_METHOD_LOCK_PROFILES = {
+    ("candidate", "ScopeCompilerCandidate"),
+    ("formal88_v2", "Formal88Compiler"),
+}
+
+
 def load_lock(lock_path):
     lock = load_json(lock_path)
-    if lock.get("selected_variant") != "candidate" or lock.get("compiler_class") != "ScopeCompilerCandidate":
-        raise RuntimeError("This online round is locked to the selected candidate compiler; see selected_version.json")
+    variant = lock.get("selected_variant")
+    comp_cls = lock.get("compiler_class")
+    gate_cls = lock.get("gate_class")
+    if (variant, comp_cls) not in ALLOWED_METHOD_LOCK_PROFILES:
+        raise RuntimeError(
+            f"Unsupported method lock profile (variant={variant!r}, compiler={comp_cls!r}, gate={gate_cls!r}); "
+            "expected 'candidate'/ScopeCompilerCandidate or 'formal88_v2'/Formal88Compiler"
+        )
+    if variant == "formal88_v2" and gate_cls != "Formal88Guard":
+        raise RuntimeError(f"formal88_v2 lock must pair with Formal88Guard, got {gate_cls!r}")
+    if not lock.get("file_hashes"):
+        raise RuntimeError("Method lock is missing file_hashes")
     for rel, expected in lock["file_hashes"].items():
         if sha_file(ROOT / rel) != expected:
             raise RuntimeError(f"Locked file hash mismatch: {rel}")
