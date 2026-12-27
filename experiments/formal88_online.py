@@ -97,6 +97,15 @@ def preflight_job(job, out_dir):
     os.environ["FORMAL88_CASE_ID"] = case_id
     configure(case_id)
     base.build_pipe = build_pipe
+    original_configure = base.configure_worker_env
+
+    def clean_configure(model, live, usage_path):
+        original_configure(model, live, usage_path)
+        from agentdojo.agent_pipeline.progent_defense.secagent import tool as progent_tool
+        progent_tool.policy_model = model
+        progent_tool.security_policy = None
+
+    base.configure_worker_env = clean_configure
     target = Path(out_dir) / f"{job['job_id']}.json"
     run_commit = os.environ["FORMAL88_RUN_COMMIT"]
     online_sha = sha(Path(base.__file__))
