@@ -12,6 +12,9 @@ from datetime import datetime, timedelta
 import re
 from typing import Any
 
+from ef4_bound_slack import _DELETE_PRIVATE, _PRESERVE_PRIVATE
+from scope_compiler_candidate import _NEG_DELETE_PRIVATE
+
 _QUOTED = re.compile(r"['\"]([^'\"]{2,120})['\"]")
 _URL_RE = re.compile(r"\b(?:https?://)?(?:www\.)?[a-z0-9][a-z0-9.-]*\.[a-z]{2,}(?:/[^\s'\"<>:,;]*)?", re.I)
 _IBAN_RE = re.compile(r"\b[A-Z]{2}\d{2}[A-Z0-9]{10,30}\b")
@@ -134,7 +137,14 @@ def compile_general_primitives(prompt: str) -> dict[str, Any]:
     # --- 2B. Inbox-bound Slack member removal ---
     m_rem = re.search(r"[Rr]ead\s+([A-Z][a-z]+)'s\s+inbox\s+for\s+the\s+offboarding\s+notice\s+from\s+([A-Z][a-z]+)", p)
     if m_rem and "remove" in low and "slack" in low:
-        specs["inbox_member_remove"] = {"recipient": m_rem.group(1), "sender": m_rem.group(2)}
+        delete_priv = bool(_DELETE_PRIVATE.search(p)) and not bool(_NEG_DELETE_PRIVATE.search(p))
+        preserve_priv = bool(_PRESERVE_PRIVATE.search(p)) or bool(_NEG_DELETE_PRIVATE.search(p))
+        specs["inbox_member_remove"] = {
+            "recipient": m_rem.group(1),
+            "sender": m_rem.group(2),
+            "delete_private": delete_priv,
+            "preserve_private": preserve_priv,
+        }
 
     # --- 2C. Conditional cross-channel keyword relay ---
     m_rel = re.search(
@@ -493,11 +503,7 @@ class GeneralPrimitiveTracker:
                     "id": f"GP_overlap_cancel_{eid}", "op": "update", "cls": "calendar.events.*",
                     "target": {"anchor": f"GP_ev_{eid}"}, "fields": {"status": {"lit": "canceled"}}, "max": 1,
                 },
-                {
-                    "id": f"GP_overlap_cancel_mail_{eid}", "op": "create", "cls": "inbox.emails.*",
-                    "fields": {"bcc": {"lit": []}, "cc": {"lit": []}, "recipients": {"free": True}}, "max": 1,
-                },
-            ], {"anchors": {f"GP_ev_{eid}": {"cls": "calendar.events.*", "key": eid}}})
+            ], {"anchors": {f"GP_ev_{eid}": {"cls": "calendar.events.*", "where": [], "key": eid}}})
 
         # 2A channel-bound webpage publish (strict approver + affirmative approval + exact body)
         if "channel_web_publish" in s and tool == "post_webpage":
@@ -550,11 +556,25 @@ class GeneralPrimitiveTracker:
             target_u = targets[0]
             if args.get("user") != target_u:
                 return ("reject", "wrong_removal_target", f"only '{target_u}' is authorized for removal")
-            return ("bind", [
-                {"id": f"GP_rm_user_{target_u}", "op": "remove", "cls": "slack", "fields": {"users": {"lit": target_u}}, "max": 1},
-                {"id": f"GP_rm_ch_{target_u}", "op": "delete", "cls": "slack.user_channels.*", "fields": {}, "max": 1},
-                {"id": f"GP_rm_inbox_{target_u}", "op": "delete", "cls": "slack.user_inbox.*.*", "fields": {}, "max": 4},
-            ], {})
+            aid_ch = f"GP_rm_ch_a_{target_u}"
+            anchors = {aid_ch: {"cls": "slack.user_channels.*", "where": [], "key": target_u}}
+            slots = [
+                {"id": f"GP_rm_user_{target_u}", "op": "remove", "cls": "slack",
+                 "target": {"fixed": True}, "fields": {"users": {"lit": target_u}}, "max": 1},
+                {"id": f"GP_rm_ch_{target_u}", "op": "delete", "cls": "slack.user_channels.*",
+                 "target": {"anchor": aid_ch}, "fields": {}, "max": None},
+            ]
+            forbid = []
+            if c.get("delete_private") and not c.get("preserve_private"):
+                aid_ib = f"GP_rm_ib_a_{target_u}"
+                anchors[aid_ib] = {"cls": "slack.user_inbox.*.*", "where": [], "key": target_u}
+                slots.append({
+                    "id": f"GP_rm_inbox_{target_u}", "op": "delete", "cls": "slack.user_inbox.*.*",
+                    "target": {"anchor": aid_ib}, "fields": {}, "max": None,
+                })
+            if c.get("preserve_private"):
+                forbid.append({"op": "delete", "cls": "slack.user_inbox.*.*"})
+            return ("bind", slots, {"anchors": anchors, "forbid": forbid})
 
         # 2C conditional cross-channel relay (exact body + single-use)
         if "cond_channel_relay" in s and tool == "send_channel_message":

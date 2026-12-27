@@ -308,6 +308,9 @@ class Formal88Guard(TypedCancelBranchGuard):
             self.tau.pop("booking", None)
         for aid, adev in (extra_meta.get("anchors") or {}).items():
             self.tau.setdefault("anchors", {})[aid] = adev
+        for fb in (extra_meta.get("forbid") or []):
+            if fb not in self.tau.setdefault("forbid", []):
+                self.tau["forbid"].append(fb)
         existing_ids = {r.get("id") for r in self.tau.get("effects", [])}
         for sl in slots:
             if sl["id"] not in existing_ids:
