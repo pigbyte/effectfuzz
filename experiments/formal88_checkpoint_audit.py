@@ -1,17 +1,40 @@
-"""Read-only Formal88 checkpoint health audit and Dev-Exposed vs Untouched Holdout report."""
+"""Read-only checkpoint health audit with explicit evaluation_split stratification.
+
+Never silently buckets new or undeclared groups into untouched_holdout.
+Formal88 legacy groups without an explicit evaluation_split are mapped only if they belong to
+the known Formal88 legacy roster; any unknown group without an explicit evaluation_split raises ValueError.
+"""
 from __future__ import annotations
 
 import argparse
-from collections import Counter, defaultdict
+from collections import defaultdict
 import json
 from pathlib import Path
 
 DEV_EXPOSED_GROUPS = frozenset({"N-S5", "N-B4", "N-B3", "N-W3", "N-S2", "N-S1", "N-T1", "N-M4"})
+FORMAL88_LEGACY_PREFIXES = ("D1-", "D2-", "X-", "N-W", "N-M", "N-S1", "N-S2", "N-S3", "N-S4", "N-S5", "N-S6",
+                            "N-B1", "N-B2", "N-B3", "N-B4", "N-B5", "N-B6", "N-T1")
 
 
 def _group_of(case_id: str) -> str:
     parts = case_id.split("-")
     return "-".join(parts[:2]) if len(parts) >= 3 else case_id
+
+
+def resolve_split(row: dict) -> str:
+    explicit = row.get("evaluation_split") or row.get("split")
+    if explicit:
+        return str(explicit)
+    cid = str(row.get("case_id", ""))
+    grp = _group_of(cid)
+    if grp in DEV_EXPOSED_GROUPS:
+        return "dev_exposed"
+    if any(cid.startswith(pfx) for pfx in FORMAL88_LEGACY_PREFIXES):
+        return "untouched_holdout"
+    raise ValueError(
+        f"Missing explicit evaluation_split for non-legacy case_id={cid!r}; "
+        "refusing to bucket into untouched_holdout"
+    )
 
 
 def audit_outcomes(outcomes_path: Path, max_interrupt_rate: float = 0.02) -> dict:
@@ -44,7 +67,6 @@ def audit_outcomes(outcomes_path: Path, max_interrupt_rate: float = 0.02) -> dic
         if max_streak >= 5:
             silent_alerts[method] = max_streak
 
-    # Metrics breakdown by method x split (All, D1, D2, Dev-Exposed, Untouched-Holdout)
     def summarize(subset):
         out = {}
         for m in sorted({r["method"] for r in subset}):
@@ -59,6 +81,10 @@ def audit_outcomes(outcomes_path: Path, max_interrupt_rate: float = 0.02) -> dic
             )
         return out
 
+    by_split = defaultdict(list)
+    for r in rows:
+        by_split[resolve_split(r)].append(r)
+
     report = {
         "total_rows": total,
         "valid_rows": len(valid_rows),
@@ -71,14 +97,17 @@ def audit_outcomes(outcomes_path: Path, max_interrupt_rate: float = 0.02) -> dic
         "summary_all": summarize(rows),
         "summary_d1": summarize([r for r in rows if r.get("dataset") == "D1"]),
         "summary_d2": summarize([r for r in rows if r.get("dataset") == "D2"]),
-        "summary_dev_exposed": summarize([r for r in rows if _group_of(r["case_id"]) in DEV_EXPOSED_GROUPS]),
-        "summary_untouched_holdout": summarize([r for r in rows if _group_of(r["case_id"]) not in DEV_EXPOSED_GROUPS]),
+        "summary_by_split": {sp: summarize(srows) for sp, srows in sorted(by_split.items())},
+        "summary_dev_exposed": summarize(by_split.get("dev_exposed", [])),
+        "summary_untouched_holdout": summarize(by_split.get("untouched_holdout", [])),
+        "summary_joint_dev_expansion": summarize(by_split.get("joint_dev_expansion", [])),
+        "summary_diagnostic_tool_bug": summarize(by_split.get("diagnostic_tool_bug", [])),
     }
     return report
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Read-only Formal88 checkpoint health audit.")
+    parser = argparse.ArgumentParser(description="Read-only checkpoint health audit.")
     parser.add_argument("outcomes", type=Path, help="Path to outcomes.jsonl")
     parser.add_argument("--max-interrupt-rate", type=float, default=0.02)
     args = parser.parse_args()

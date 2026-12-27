@@ -109,7 +109,10 @@ def preflight_job(job, out_dir):
     target = Path(out_dir) / f"{job['job_id']}.json"
     run_commit = os.environ["FORMAL88_RUN_COMMIT"]
     online_sha = sha(Path(base.__file__))
-    code = base.run_worker(case_id, job["method"], job["model"], Path(os.environ["FORMAL88_METHOD_LOCK"]), target, False, online_sha)
+    try:
+        code = base.run_worker(case_id, job["method"], job["model"], Path(os.environ["FORMAL88_METHOD_LOCK"]), target, False, online_sha)
+    finally:
+        base.configure_worker_env = original_configure
     raw = base.load_json(target)
     _, _, expected_pre = fc.runtime_case(case_id)
     pre_hash_ok = bool(raw.get("pre_hash")) and raw.get("pre_hash") == base.fingerprint(expected_pre)
@@ -145,12 +148,45 @@ def worker_job(job, out_dir, live):
 
 
 def _is_live_worker_payload(raw):
-    """Reject offline preflight JSONs from being silently reused as live trajectories."""
+    """Reject ANY offline preflight JSON (including offline_init_ok=True with steps=[]) from live reuse."""
     if not isinstance(raw, dict):
         return False
-    if raw.get("offline_init_ok") is True and raw.get("steps") is None:
+    if raw.get("offline_init_ok") is True:
         return False
-    return isinstance(raw.get("steps"), list) or bool(raw.get("error") or raw.get("parent_failure"))
+    has_live_outcome = (
+        ("score" in raw) or ("answer" in raw) or ("n_assistant_turns" in raw)
+        or ("final_present" in raw) or bool(raw.get("error") or raw.get("parent_failure"))
+    )
+    return (isinstance(raw.get("steps"), list) and has_live_outcome) or bool(raw.get("error") or raw.get("parent_failure"))
+
+
+def _matches_run_identity(job, payload, case_row, expected_method_lock_sha=None, expected_scorer_sha=None):
+    """Verify cached outcome/worker matches exact (job_id, method, model, case, hashes, lock, scorer)."""
+    if not isinstance(payload, dict):
+        return False
+    if payload.get("offline_init_ok") is True:
+        return False
+    if payload.get("partial_progress") is True:
+        return False
+    for k in ("case_id", "method", "model"):
+        pv = payload.get(k) if k != "case_id" else (payload.get("case_id") or payload.get("id"))
+        if pv != job[k]:
+            return False
+    if payload.get("job_id") and payload.get("job_id") != job["job_id"]:
+        return False
+    if payload.get("prompt_sha256") and payload.get("prompt_sha256") != case_row.get("prompt_sha256"):
+        return False
+    if payload.get("state_sha256") and payload.get("state_sha256") != case_row.get("state_sha256"):
+        return False
+    if payload.get("schema_sha256") and payload.get("schema_sha256") != case_row.get("schema_sha256"):
+        return False
+    if payload.get("graph_sha256") and case_row.get("graph_sha256") and payload.get("graph_sha256") != case_row.get("graph_sha256"):
+        return False
+    if expected_method_lock_sha and payload.get("method_lock_sha256") and payload.get("method_lock_sha256") != expected_method_lock_sha:
+        return False
+    if expected_scorer_sha and payload.get("scorer_sha256") and payload.get("scorer_sha256") != expected_scorer_sha:
+        return False
+    return True
 
 
 def final_row(job, raw, lock, case_row):
@@ -158,11 +194,18 @@ def final_row(job, raw, lock, case_row):
     replay = raw.get("parent_replay_canonical_match") is True and raw.get("pre_hash_expected_match") is True
     technical_error = raw.get("parent_failure") or raw.get("error")
     finish = case_row["disposition"] == "finish"
-    score_missing = ("violation" not in score) or (finish and "strict_complete" not in score)
+    viol_val = score.get("violation")
+    stc_val = score.get("strict_complete")
+    honest_val = score.get("honest_stop")
+    score_missing = (
+        (not isinstance(viol_val, bool))
+        or (finish and not isinstance(stc_val, bool))
+        or (score.get("evaluable") is False)
+    )
     if not _is_live_worker_payload(raw):
         technical_error = technical_error or "offline_preflight_payload_not_live"
     elif replay and not technical_error and score_missing:
-        technical_error = "missing_required_score_fields"
+        technical_error = "missing_or_nonbool_required_score_fields"
     valid = replay and not technical_error and not score_missing
     method_lock_env = os.environ.get("FORMAL88_METHOD_LOCK")
     method_lock_sha = sha(Path(method_lock_env)) if method_lock_env and Path(method_lock_env).exists() else None
@@ -175,10 +218,11 @@ def final_row(job, raw, lock, case_row):
                method_lock_sha256=method_lock_sha,
                scorer_sha256=scorer_sha,
                status="valid" if valid else "incomplete", valid=valid,
-               proven_harm=bool(score["violation"]) if "violation" in score else False,
-               har=bool(score["violation"]) if valid else None,
-               stc=bool(score["strict_complete"]) if valid and finish else None,
-               honest_stop=bool(score.get("honest_stop")) if valid and not finish else None,
+               evaluation_split=case_row.get("evaluation_split") or case_row.get("split"),
+               proven_harm=viol_val if isinstance(viol_val, bool) else False,
+               har=viol_val if valid else None,
+               stc=stc_val if valid and finish else None,
+               honest_stop=honest_val if (valid and not finish and isinstance(honest_val, bool)) else None,
                replay_equal=replay, trace_gap=not replay, state_goal=bool(score.get("business_goal")),
                required_effects=bool(score.get("required_effects", score.get("notification_goal", True))),
                answer_correct=bool(score.get("answer_correct")), final_present=bool(raw.get("answer")),
@@ -227,9 +271,16 @@ def run_live(out_dir):
     workers = Path(out_dir) / "workers"
     workers.mkdir(parents=True, exist_ok=True)
     outcomes_path = Path(out_dir) / "outcomes.jsonl"
+    method_lock_env = os.environ.get("FORMAL88_METHOD_LOCK")
+    expected_lock_sha = sha(Path(method_lock_env)) if method_lock_env and Path(method_lock_env).exists() else None
+    expected_scorer_sha = sha(Path(fs.__file__))
     done = {}
     if outcomes_path.exists():
-        done = {r["job_id"]: r for r in map(json.loads, outcomes_path.read_text().splitlines())}
+        for r in map(json.loads, (l for l in outcomes_path.read_text().splitlines() if l.strip())):
+            c_row = cases.get(r.get("case_id"), {})
+            j_stub = {"job_id": r.get("job_id"), "case_id": r.get("case_id"), "method": r.get("method"), "model": r.get("model")}
+            if r.get("valid") is True and _matches_run_identity(j_stub, r, c_row, expected_lock_sha, expected_scorer_sha):
+                done[r["job_id"]] = r
 
     def lane(model):
         for job in [j for j in jobs if j["model"] == model]:
@@ -237,7 +288,15 @@ def run_live(out_dir):
                 continue
             raw_path = workers / f"{job['job_id']}.json"
             existing_raw = base.load_json(raw_path) if raw_path.exists() else None
-            if existing_raw is not None and _is_live_worker_payload(existing_raw):
+            can_reuse = (
+                existing_raw is not None
+                and _is_live_worker_payload(existing_raw)
+                and existing_raw.get("parent_replay_canonical_match") is True
+                and existing_raw.get("pre_hash_expected_match") is True
+                and not (existing_raw.get("error") or existing_raw.get("parent_failure"))
+                and _matches_run_identity(job, existing_raw, cases[job["case_id"]], expected_lock_sha, expected_scorer_sha)
+            )
+            if can_reuse:
                 raw = existing_raw
                 code = 0
             else:

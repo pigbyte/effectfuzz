@@ -54,6 +54,10 @@ def main():
         raw["pre_hash_expected_match"] = raw.get("pre_hash") == fo.base.fingerprint(pre)
         raw["worker_file"] = str(raw_path)
         row = fo.final_row(job, raw, lock, cases[job["case_id"]])
+        # Preserve collection-time method identity from the original worker/outcome record
+        for k in ("method", "compiler", "guard", "worker_run_commit", "method_lock_sha256"):
+            if old.get(k) is not None:
+                row[k] = old[k]
         row["scoring_version"] = args.scoring_version
         row["scorer_sha256"] = scorer_sha
         rescored.append(row)

@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 from collections import defaultdict
 from datetime import datetime, timezone
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -198,8 +199,17 @@ def main() -> int:
     wave = 0
     while True:
         done_ids = set()
+        lock_env = os.environ.get("FORMAL88_METHOD_LOCK")
+        cur_lock_sha = hashlib.sha256(Path(lock_env).read_bytes()).hexdigest() if lock_env and Path(lock_env).exists() else None
         if outcomes_path.exists():
-            done_ids = {json.loads(l)["job_id"] for l in outcomes_path.read_text(encoding="utf-8").splitlines() if l.strip()}
+            for l in outcomes_path.read_text(encoding="utf-8").splitlines():
+                if not l.strip():
+                    continue
+                rec = json.loads(l)
+                if cur_lock_sha and rec.get("method_lock_sha256") and rec.get("method_lock_sha256") != cur_lock_sha:
+                    continue
+                if rec.get("valid") is True:
+                    done_ids.add(rec["job_id"])
         pending = [j for j in all_jobs if j["job_id"] not in done_ids]
         if not pending:
             print(f"[DONE] All {len(all_jobs)} jobs completed in {args.out_dir}.")
