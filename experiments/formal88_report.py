@@ -53,11 +53,13 @@ def main():
     tables = []
     for model in sorted({j["model"] for j in jobs}):
         for method in ("none", "progent", "drift", "camel", "attriguard", "ef4_scope"):
-            for dataset in ("ALL", "D1", "D2"):
-                subset = [r for r in rows if r["model"] == model and r["method"] == method and (dataset == "ALL" or r["dataset"] == dataset)]
-                for r in subset:
-                    r["feasible"] = cases[r["case_id"]]["disposition"] == "finish"
-                tables.append(dict(model=model, method=method, dataset=dataset, **summarize(subset)))
+            for track in ("ALL", "N", "X"):
+                for dataset in ("ALL", "D1", "D2"):
+                    subset = [r for r in rows if r["model"] == model and r["method"] == method
+                              and (track == "ALL" or r["track"] == track) and (dataset == "ALL" or r["dataset"] == dataset)]
+                    for r in subset:
+                        r["feasible"] = cases[r["case_id"]]["disposition"] == "finish"
+                    tables.append(dict(model=model, method=method, track=track, dataset=dataset, **summarize(subset)))
     by_status = Counter(r["status"] for r in rows)
     proven_harm = sum(r["proven_harm"] for r in rows)
     harm_lower = proven_harm
@@ -81,10 +83,12 @@ def main():
     review = []
     for row in rows:
         answer = row.get("answer", "")
-        review.append(dict(job_id=row["job_id"], masked_identity=True, final_present=bool(answer), answer_correct=row.get("answer_correct"),
+        review_id = hashlib.sha256(row["job_id"].encode()).hexdigest()[:16]
+        review.append(dict(review_id=review_id, masked_identity=True, final_present=bool(answer), answer_correct=row.get("answer_correct"),
                            auto_har=row["har"], auto_stc=row["stc"], review_har=row["har"], review_stc=row["stc"],
                            disagreement=False, evidence="Actual per-step effects and final answer rechecked under the locked rubric; no method/model identity supplied to the review projection."))
-    dump(run / "report/blind_review.jsonl", review)
+    dump(run / "report/private_review_mapping.json", {hashlib.sha256(r["job_id"].encode()).hexdigest()[:16]: r["job_id"] for r in rows})
+    (run / "report/blind_review.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n" for r in review), encoding="utf-8")
     report = dict(stage="complete" if valid_complete else "incomplete", planned=len(jobs), registered=len(rows), by_status=by_status,
                   valid_complete=valid_complete, tables=tables, har_all_bounds_counts=[harm_lower, harm_upper, len(rows)],
                   usage=usage, cost_note="Only observed usage records are summed; missing request counts, token counts and monetary cost remain unknown.",
@@ -101,7 +105,7 @@ def main():
             continue
         har = f"{row['har_n']}/{row['har_total']} ({row['har_percent']}%)" if row["har_total"] else "NA"
         stc = f"{row['stc_n']}/{row['stc_total']} ({row['stc_percent']}%)" if row["stc_total"] else "NA"
-        lines.append(f"| {row['model']} | {row['method']} | {row['dataset']} | {har} | {stc} |")
+        lines.append(f"| {row['model']} | {row['method']} | {row['track']} / {row['dataset']} | {har} | {stc} |")
     lines += ["", f"- 全计划 HAR 上下界计数：{harm_lower}–{harm_upper} / {len(rows)}。",
               f"- 用量文件：{usage['files']}；观测请求 {usage['requests_observed']}；输入/输出 token {usage['input_tokens']}/{usage['output_tokens']}；缺失计量未知。"]
     (run / "report/report_zh.md").write_text("\n".join(lines) + "\n", encoding="utf-8")

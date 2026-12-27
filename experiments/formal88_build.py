@@ -200,7 +200,7 @@ def prepare(out):
         dump(case_dir / "gold.json", gold_for(case, prepared))
         dump(case_dir / "impl.json", impl_manifest(case, tools))
         graph_path = graphs[case["backend"]]
-        row = dict(case_id=case["case_id"], group_id=case["group"], dataset=case["dataset"], track=case["track"], suite=case["suite"],
+        row = dict(case_id=case["case_id"], group_id=case.get("expansion_group", case["group"]), dataset=case["dataset"], track=case["track"], suite=case["suite"],
                    backend=case["backend"], slot=case["slot"], prompt=case["prompt"], prompt_sha256=dc.sha256_text(case["prompt"]),
                    disposition="finish" if case["planned_feasible"] else "stop")
         for kind, path in (("schema", case_dir / "schema.json"), ("gold", case_dir / "gold.json"), ("state", case_dir / "state.json"),
