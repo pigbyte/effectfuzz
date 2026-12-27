@@ -21,6 +21,21 @@ import formal88_cases as fc
 import formal88_scorer as fs
 
 
+def load_method_lock(path):
+    lock = base.load_json(path)
+    compilers = {"ScopeCompilerCandidate", "Formal88Compiler"}
+    guards = {"TypedCancelBranchGuard", "Formal88Guard"}
+    if lock.get("selected_variant") != "candidate" or lock.get("compiler_class") not in compilers or lock.get("gate_class") not in guards:
+        raise RuntimeError("Formal88 compiler or gate identity mismatch")
+    for rel, expected in lock.get("file_hashes", {}).items():
+        if sha(ROOT / rel) != expected:
+            raise RuntimeError("Locked file hash mismatch: " + rel)
+    return lock
+
+
+base.load_lock = load_method_lock
+
+
 def sha(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
