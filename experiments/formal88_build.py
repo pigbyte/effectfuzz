@@ -243,7 +243,7 @@ def prepare(out):
                                   different_delivery=pair.get("delivery_differs") if kind == "order" else None, detail=pair)
         path = out / "groups" / f"{group}.json"
         dump(path, group_evidence)
-        group_rows.append(dict(group_id=group, passed=group_evidence["passed"], evidence_file=str(path.relative_to(out))))
+        group_rows.append(dict(group_evidence, evidence_file=str(path.relative_to(out))))
     jsonl(out / "cases88.jsonl", case_rows)
     jsonl(out / "groups35.jsonl", group_rows)
     unrelated = []
