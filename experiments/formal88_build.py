@@ -276,7 +276,7 @@ def prepare(out):
 
 
 def seal(out):
-    commit = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+    commit = os.environ.get("FORMAL88_RUN_COMMIT") or subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
     dump(out / "code/run_commit.json", dict(run_commit=commit))
     tests_path = out / "tests/offline_summary.json"
     tests = json.loads(tests_path.read_text(encoding="utf-8"))
