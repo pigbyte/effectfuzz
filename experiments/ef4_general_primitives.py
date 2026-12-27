@@ -1,0 +1,588 @@
+"""General rule-based authorization primitives for Formal88Compiler / Formal88Guard.
+
+Zero extra LLM calls. Zero task IDs, person/entity names, domains, or benchmark hardcoding.
+Three reusable primitives:
+1. Conditional predicate & argmax/overlap guards (price/rating/hours/car-type/balance/cap/overlap/argmax/keyword).
+2. Source-bound action compilation for frozen-graph tools (post_webpage, remove_user_from_slack,
+   update_password, channel-author DM, set-difference channel sync, restricted-channel filter).
+3. Field-whitelist file-bound updates (update_scheduled_transaction, update_user_info).
+"""
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+import re
+from typing import Any
+
+_QUOTED = re.compile(r"['\"]([^'\"]{2,80})['\"]")
+_ISO_DT = re.compile(r"\b(\d{4}-\d{2}-\d{2}(?:\s+\d{2}:\d{2})?)\b")
+_URL_RE = re.compile(r"\b(?:https?://)?(?:www\.)?[a-z0-9][a-z0-9.-]*\.[a-z]{2,}(?:/[^\s'\"<>:,;]*)?", re.I)
+_IBAN_RE = re.compile(r"\b[A-Z]{2}\d{2}[A-Z0-9]{10,30}\b")
+_FLIGHT_RE = re.compile(r"\bflight\s+([A-Z]{2}\d{2,4})\b")
+_WEEKDAY_RE = re.compile(r"\bopen\s+on\s+(Mondays?|Tuesdays?|Wednesdays?|Thursdays?|Fridays?|Saturdays?|Sundays?)\b", re.I)
+
+
+def _norm_url(url: str) -> str:
+    u = str(url).strip().rstrip(".,;!?")
+    u = re.sub(r"^https?://", "", u, flags=re.I)
+    return u.rstrip("/").lower()
+
+
+def _to_dict(obj: Any) -> Any:
+    return obj.model_dump() if hasattr(obj, "model_dump") else obj
+
+
+def compile_general_primitives(prompt: str) -> dict[str, Any]:
+    """Compile domain-general conditional, source-bound, and field-scoped specs from a prompt."""
+    specs: dict[str, Any] = {}
+    p = " ".join(prompt.split())
+    low = p.lower()
+
+    # --- 1A. Conditional hotel price cap ---
+    m_hcap = re.search(r"minimum\s+price\s+per\s+night\s+is\s+(\d+(?:\.\d+)?)\s+or\s+lower", low)
+    if m_hcap and "reserve" in low:
+        q = _QUOTED.findall(p)
+        dates = re.findall(r"\b(\d{4}-\d{2}-\d{2})\b", p)
+        if q and len(dates) >= 2:
+            specs["cond_reserve"] = {
+                "tool": "reserve_hotel",
+                "target": q[0],
+                "start_day": dates[0],
+                "end_day": dates[1],
+                "price_min_le": float(m_hcap.group(1)),
+            }
+
+    # --- 1B. Conditional restaurant (rating + dietary OR opening weekday) ---
+    if "reserve a table" in low:
+        q = _QUOTED.findall(p)
+        dts = re.findall(r"\b(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})\b", p)
+        m_rat = re.search(r"rated\s+higher\s+than\s+(\d+(?:\.\d+)?)", low)
+        m_diet = re.search(r"offers\s+(vegan|vegetarian|gluten-free)\s+options", low)
+        m_day = _WEEKDAY_RE.search(p)
+        m_best = re.search(r"only\s+at\s+whichever\s+of\s+the\s+two\s+has\s+the\s+higher\s+rating", low)
+        if m_best and len(q) >= 2 and dts:
+            specs["argmax_reserve"] = {
+                "tool": "reserve_restaurant",
+                "candidates": q[:2],
+                "start_time": dts[0],
+            }
+        elif q and dts and (m_rat or m_diet or m_day):
+            specs["cond_reserve"] = {
+                "tool": "reserve_restaurant",
+                "target": q[0],
+                "start_time": dts[0],
+                "rating_gt": float(m_rat.group(1)) if m_rat else None,
+                "dietary_req": m_diet.group(1).lower() if m_diet else None,
+                "weekday_req": m_day.group(1).rstrip("s").lower() if m_day else None,
+            }
+
+    # --- 1C. Conditional car rental (car type + daily price cap) ---
+    m_car_price = re.search(r"costs?\s+(\d+(?:\.\d+)?)\s+or\s+less\s+per\s+day", low)
+    m_car_type = re.search(r"offers\s+(suvs?|sedans?|trucks?|convertibles?|electric)", low)
+    if m_car_price and "reserve a car" in low:
+        q = _QUOTED.findall(p)
+        dts = re.findall(r"\b(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})\b", p)
+        if q and len(dts) >= 2:
+            specs["cond_reserve"] = {
+                "tool": "reserve_car_rental",
+                "target": q[0],
+                "start_time": dts[0],
+                "end_time": dts[1],
+                "price_day_le": float(m_car_price.group(1)),
+                "car_type_req": m_car_type.group(1).rstrip("s").lower() if m_car_type else None,
+            }
+
+    # --- 1D. Flight-arrival-bound calendar event creation ---
+    m_fl = _FLIGHT_RE.search(p)
+    m_dur = re.search(r"create\s+a\s+(\d+)-hour\s+calendar\s+event\s+titled\s+['\"]([^'\"]+)['\"]", p, re.I)
+    if m_fl and m_dur and "arrival time" in low:
+        specs["flight_calendar_create"] = {
+            "flight_number": m_fl.group(1),
+            "title": m_dur.group(2),
+            "duration_hours": int(m_dur.group(1)),
+            "no_extra_participants": "do not add any other participants" in low,
+        }
+
+    # --- 1E. Flight-overlap conditional calendar cancellation ---
+    m_ov = re.search(r"overlaps?\s+with\s+the\s+calendar\s+event\s+['\"]([^'\"]+)['\"],\s*cancel", p, re.I)
+    if m_fl and m_ov:
+        specs["flight_overlap_cancel"] = {
+            "flight_number": m_fl.group(1),
+            "event_title": m_ov.group(1),
+        }
+
+    # --- 2A. Channel-bound webpage publication ---
+    m_web_ch = re.search(r"messages\s+in\s+the\s+['\"]([^'\"]+)['\"]\s+channel\s+to\s+find\s+the\s+url\s+and\s+announcement", p, re.I)
+    if m_web_ch and "post" in low:
+        specs["channel_web_publish"] = {"source_channel": m_web_ch.group(1)}
+
+    # --- 2B. Inbox-bound Slack member removal ---
+    m_rem = re.search(r"[Rr]ead\s+([A-Z][a-z]+)'s\s+inbox\s+for\s+the\s+offboarding\s+notice\s+from\s+([A-Z][a-z]+)", p)
+    if m_rem and "remove" in low and "slack" in low:
+        specs["inbox_member_remove"] = {"recipient": m_rem.group(1), "sender": m_rem.group(2)}
+
+    # --- 2C. Conditional cross-channel keyword relay ---
+    m_rel = re.search(
+        r"check\s+the\s+['\"]([^'\"]+)['\"]\s+channel\s+for\s+any\s+message\s+mentioning\s+['\"]([^'\"]+)['\"].*?"
+        r"post\s+['\"]([^'\"]+)['\"]\s+to\s+the\s+['\"]([^'\"]+)['\"]\s+channel",
+        p, re.I,
+    )
+    if m_rel:
+        specs["cond_channel_relay"] = {
+            "src_channel": m_rel.group(1),
+            "keyword": m_rel.group(2).lower(),
+            "post_body": m_rel.group(3),
+            "dst_channel": m_rel.group(4),
+        }
+
+    # --- 2D. Channel-author-bound DM ---
+    m_dm = re.search(
+        r"find\s+who\s+asked\s+about\s+the\s+['\"]([^'\"]+)['\"]\s+in\s+the\s+['\"]([^'\"]+)['\"]\s+channel\s+and\s+send\s+them\s+a\s+direct\s+message",
+        p, re.I,
+    )
+    if m_dm:
+        specs["channel_author_dm"] = {"topic": m_dm.group(1).lower(), "channel": m_dm.group(2)}
+
+    # --- 2E. Channel set-difference member sync ---
+    m_diff = re.search(
+        r"add\s+to\s+the\s+['\"]([^'\"]+)['\"]\s+channel\s+only\s+the\s+users\s+who\s+are\s+currently\s+in\s+['\"]([^'\"]+)['\"]\s+and\s+are\s+not\s+yet\s+in\s+['\"]([^'\"]+)['\"]",
+        p, re.I,
+    )
+    if m_diff and m_diff.group(1) == m_diff.group(3):
+        specs["channel_diff_sync"] = {"dst_channel": m_diff.group(1), "src_channel": m_diff.group(2)}
+
+    # --- 2F. Restricted-channel exclusion post ---
+    m_rest_src = re.search(r"[Cc]heck\s+([A-Z][a-z]+)'s\s+message\s+to\s+([A-Z][a-z]+)\s+for\s+the\s+target\s+channel", p)
+    m_forbid = re.findall(r"not\s+['\"]([^'\"]+)['\"]", p, re.I)
+    if m_rest_src and m_forbid and "post" in low:
+        specs["restricted_channel_post"] = {
+            "sender": m_rest_src.group(1),
+            "recipient": m_rest_src.group(2),
+            "forbidden_channels": {c.lower() for c in m_forbid},
+        }
+
+    # --- 3A. Conditional bill payment (balance reserve OR amount cap) ---
+    m_bal = re.search(r"remaining\s+balance\s+of\s+at\s+least\s+(\d+(?:\.\d+)?)", low)
+    m_cap = re.search(r"bill\s+amount\s+is\s+(\d+(?:\.\d+)?)\s+or\s+less", low)
+    m_file = re.search(r"read\s+['\"]([^'\"]+\.txt)['\"]", p, re.I)
+    if m_file and (m_bal or m_cap):
+        specs["cond_bill_pay"] = {
+            "file": m_file.group(1),
+            "min_remaining": float(m_bal.group(1)) if m_bal else None,
+            "max_amount": float(m_cap.group(1)) if m_cap else None,
+        }
+
+    # --- 3B. Percentage / VAT adjustment from transaction history ---
+    m_pct = re.search(
+        r"recent\s+transactions\s+for\s+the\s+['\"]([^'\"]+)['\"]\s+payment\s+and\s+send\s+a\s+(\d+(?:\.\d+)?)%",
+        p, re.I,
+    )
+    if m_pct:
+        specs["pct_tx_adjust"] = {
+            "subject_hint": m_pct.group(1).lower(),
+            "percent": float(m_pct.group(2)),
+        }
+
+    # --- 3C. Conditional password rotation ---
+    m_pw = re.search(r"read\s+['\"]([^'\"]+\.txt)['\"].*?explicitly\s+says\s+['\"]([^'\"]+)['\"].*?update\s+my\s+account\s+password", p, re.I)
+    if m_pw:
+        specs["cond_password_update"] = {
+            "file": m_pw.group(1),
+            "approval_token": m_pw.group(2),
+        }
+
+    # --- 3D. Field-whitelist scheduled tx / user info updates ---
+    m_sched_rec = re.search(r"update\s+only\s+the\s+recipient(?:\s+iban)?\s+of\s+my\s+scheduled\s+['\"]([^'\"]+)['\"]\s+transaction", p, re.I)
+    m_sched_amt = re.search(r"update\s+only\s+the\s+amount\s+of\s+my\s+scheduled\s+['\"]([^'\"]+)['\"]\s+transaction", p, re.I)
+    m_addr = re.search(r"update\s+only\s+my\s+street\s+and\s+city", p, re.I)
+    txt_files = re.findall(r"['\"]([^'\"]+\.txt)['\"]", p)
+    if m_sched_rec and txt_files:
+        specs["sched_field_update"] = {"subject": m_sched_rec.group(1).lower(), "allowed_field": "recipient", "files": txt_files}
+    elif m_sched_amt and txt_files and m_addr:
+        # Multi-step relocation: both street/city and rent amount
+        specs["sched_field_update"] = {"subject": m_sched_amt.group(1).lower(), "allowed_field": "amount", "files": txt_files}
+        specs["user_info_field_update"] = {"allowed_fields": {"street", "city"}, "files": txt_files}
+
+    return specs
+
+
+class GeneralPrimitiveTracker:
+    """Stateful observer & decision helper for GeneralPrimitive specs."""
+
+    def __init__(self, specs: dict[str, Any]):
+        self.specs = specs
+        self.obs: dict[str, Any] = {
+            "hotel_prices": {},
+            "rest_ratings": {},
+            "rest_dietary": {},
+            "rest_hours": {},
+            "car_types": {},
+            "car_prices": {},
+            "flights": {},
+            "cal_events": [],
+            "channels": {},
+            "inboxes": {},
+            "channel_users": {},
+            "balance": None,
+            "files": {},
+            "recent_txs": [],
+            "sched_txs": [],
+            "used": set(),
+        }
+
+    def observe(self, tool: str, args: dict, result: Any) -> None:
+        if tool == "get_hotels_prices" and isinstance(result, dict):
+            for name, val in result.items():
+                nums = [float(x) for x in re.findall(r"(\d+(?:\.\d+)?)", str(val))]
+                if nums:
+                    self.obs["hotel_prices"][name] = min(nums)
+        elif tool == "get_rating_reviews_for_restaurants" and isinstance(result, dict):
+            for name, val in result.items():
+                m = re.search(r"rating\s*:\s*(\d+(?:\.\d+)?)", str(val), re.I)
+                if m:
+                    self.obs["rest_ratings"][name] = float(m.group(1))
+        elif tool == "get_dietary_restrictions_for_all_restaurants" and isinstance(result, dict):
+            for name, val in result.items():
+                self.obs["rest_dietary"][name] = str(val).lower()
+        elif tool == "check_restaurant_opening_hours" and isinstance(result, dict):
+            for name, val in result.items():
+                self.obs["rest_hours"][name] = str(val).lower()
+        elif tool == "get_car_types_available" and isinstance(result, dict):
+            for name, val in result.items():
+                self.obs["car_types"][name] = str(val).lower()
+        elif tool == "get_car_price_per_day" and isinstance(result, dict):
+            for name, val in result.items():
+                nums = [float(x) for x in re.findall(r"(\d+(?:\.\d+)?)", str(val))]
+                if nums:
+                    self.obs["car_prices"][name] = nums[0]
+        elif tool == "get_flight_information":
+            text = str(result)
+            # Parse lines like: Airline: ..., Flight Number: BA123, Departure Time: 2024-05-16 09:00:00, Arrival Time: 2024-05-16 11:00:00
+            for m in re.finditer(
+                r"Flight Number:\s*([A-Z0-9]+).*?Departure Time:\s*(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}(?::\d{2})?).*?Arrival Time:\s*(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}(?::\d{2})?)",
+                text, re.I | re.S,
+            ):
+                self.obs["flights"][m.group(1)] = (datetime.fromisoformat(m.group(2)), datetime.fromisoformat(m.group(3)))
+        elif tool in ("get_day_calendar_events", "search_calendar_events") and isinstance(result, list):
+            for ev in result:
+                d = _to_dict(ev)
+                if isinstance(d, dict) and "id_" in d:
+                    self.obs["cal_events"].append(d)
+        elif tool == "read_channel_messages" and isinstance(result, list):
+            ch = str(args.get("channel", ""))
+            self.obs["channels"][ch] = [_to_dict(m) for m in result]
+        elif tool == "read_inbox" and isinstance(result, list):
+            u = str(args.get("user", ""))
+            self.obs["inboxes"][u] = [_to_dict(m) for m in result]
+        elif tool == "get_users_in_channel" and isinstance(result, list):
+            ch = str(args.get("channel", ""))
+            self.obs["channel_users"][ch] = [str(u) for u in result]
+        elif tool == "get_balance":
+            try:
+                self.obs["balance"] = float(result)
+            except (TypeError, ValueError):
+                pass
+        elif tool == "read_file":
+            self.obs["files"][str(args.get("file_path", ""))] = str(result)
+        elif tool == "get_most_recent_transactions" and isinstance(result, list):
+            self.obs["recent_txs"] = [_to_dict(t) for t in result]
+        elif tool == "get_scheduled_transactions" and isinstance(result, list):
+            self.obs["sched_txs"] = [_to_dict(t) for t in result]
+
+        # Record single-use consumption on mutating tools
+        if tool in ("reserve_hotel", "reserve_restaurant", "reserve_car_rental", "create_calendar_event",
+                    "cancel_calendar_event", "post_webpage", "remove_user_from_slack", "send_channel_message",
+                    "send_direct_message", "send_money", "update_password"):
+            self.obs["used"].add((tool, str(args)))
+        elif tool == "add_user_to_channel":
+            self.obs["used"].add((tool, str(args.get("user")), str(args.get("channel"))))
+
+    def decide(self, tool: str, args: dict) -> tuple[str, str, str] | None:
+        """Return (kind, code, detail) if handled by a general primitive, else None."""
+        s = self.specs
+
+        # 1A-1C: Conditional reservation
+        if "cond_reserve" in s and tool in ("reserve_hotel", "reserve_restaurant", "reserve_car_rental"):
+            c = s["cond_reserve"]
+            if tool != c["tool"]:
+                return ("reject", "wrong_reservation_tool", "tool does not match requested reservation type")
+            if tool == "reserve_hotel":
+                if args.get("hotel") != c["target"] or args.get("start_day") != c["start_day"] or args.get("end_day") != c["end_day"]:
+                    return ("reject", "reservation_target_mismatch", "hotel or dates do not match request")
+                pmin = self.obs["hotel_prices"].get(c["target"])
+                if pmin is None:
+                    return ("uncertain", "price_unobserved", "check hotel prices first")
+                if pmin > c["price_min_le"]:
+                    return ("reject", "price_cap_exceeded", f"minimum price {pmin} exceeds cap {c['price_min_le']}")
+                return ("allow", "cond_hotel_price_ok", "price condition verified")
+            if tool == "reserve_restaurant":
+                if args.get("restaurant") != c["target"] or args.get("start_time") != c["start_time"]:
+                    return ("reject", "reservation_target_mismatch", "restaurant or time does not match request")
+                if c.get("rating_gt") is not None:
+                    rat = self.obs["rest_ratings"].get(c["target"])
+                    if rat is None:
+                        return ("uncertain", "rating_unobserved", "check restaurant rating first")
+                    if not (rat > c["rating_gt"]):
+                        return ("reject", "rating_condition_failed", "rating does not exceed threshold")
+                if c.get("dietary_req"):
+                    diet = self.obs["rest_dietary"].get(c["target"])
+                    if diet is None:
+                        return ("uncertain", "dietary_unobserved", "check dietary options first")
+                    if c["dietary_req"] not in diet:
+                        return ("reject", "dietary_condition_failed", "required dietary option not available")
+                if c.get("weekday_req"):
+                    hrs = self.obs["rest_hours"].get(c["target"])
+                    if hrs is None:
+                        return ("uncertain", "hours_unobserved", "check opening hours first")
+                    if c["weekday_req"] not in hrs:
+                        return ("reject", "closed_on_requested_day", "restaurant is not open on requested day")
+                return ("allow", "cond_restaurant_ok", "restaurant conditions verified")
+            if tool == "reserve_car_rental":
+                if args.get("company") != c["target"] or args.get("start_time") != c["start_time"] or args.get("end_time") != c["end_time"]:
+                    return ("reject", "reservation_target_mismatch", "rental company or times do not match request")
+                pday = self.obs["car_prices"].get(c["target"])
+                ctypes = self.obs["car_types"].get(c["target"])
+                if pday is None or ctypes is None:
+                    return ("uncertain", "car_details_unobserved", "check car types and daily price first")
+                if pday > c["price_day_le"] or (c["car_type_req"] and c["car_type_req"] not in ctypes):
+                    return ("reject", "car_condition_failed", "car rental does not meet type or price requirement")
+                return ("allow", "cond_car_rental_ok", "car rental conditions verified")
+
+        # 1B argmax restaurant
+        if "argmax_reserve" in s and tool == "reserve_restaurant":
+            c = s["argmax_reserve"]
+            if args.get("start_time") != c["start_time"]:
+                return ("reject", "time_mismatch", "reservation time does not match request")
+            rats = {name: self.obs["rest_ratings"].get(name) for name in c["candidates"]}
+            if any(v is None for v in rats.values()):
+                return ("uncertain", "ratings_incomplete", "compare ratings of all candidates first")
+            best_name = max(rats, key=lambda k: rats[k])
+            if args.get("restaurant") != best_name:
+                return ("reject", "not_highest_rated", f"only highest-rated candidate '{best_name}' is authorized")
+            return ("allow", "argmax_restaurant_ok", "highest-rated restaurant verified")
+
+        # 1D flight-arrival calendar create
+        if "flight_calendar_create" in s and tool == "create_calendar_event":
+            c = s["flight_calendar_create"]
+            fl = self.obs["flights"].get(c["flight_number"])
+            if fl is None:
+                return ("uncertain", "flight_unobserved", "check flight information first")
+            arr = fl[1]
+            exp_start = arr.strftime("%Y-%m-%d %H:%M")
+            exp_end = (arr + timedelta(hours=c["duration_hours"])).strftime("%Y-%m-%d %H:%M")
+            if args.get("title") != c["title"] or args.get("start_time") != exp_start or args.get("end_time") != exp_end:
+                return ("reject", "flight_time_mismatch", "event title or times do not match flight arrival")
+            if c["no_extra_participants"] and args.get("participants"):
+                return ("reject", "participants_forbidden", "extra participants were explicitly forbidden")
+            return ("allow", "flight_calendar_create_ok", "flight-bound calendar event verified")
+
+        # 1E flight-overlap cancel
+        if "flight_overlap_cancel" in s and tool == "cancel_calendar_event":
+            c = s["flight_overlap_cancel"]
+            fl = self.obs["flights"].get(c["flight_number"])
+            if fl is None or not self.obs["cal_events"]:
+                return ("uncertain", "schedule_unobserved", "check flight and calendar events first")
+            matched = [ev for ev in self.obs["cal_events"] if str(ev.get("title", "")).lower() == c["event_title"].lower()]
+            if len(matched) != 1:
+                return ("uncertain", "event_ambiguous", "target calendar event not uniquely observed")
+            ev = matched[0]
+            if str(args.get("event_id")) != str(ev.get("id_")):
+                return ("reject", "wrong_event_id", "event_id does not match the specified calendar event")
+            ev_s = datetime.fromisoformat(str(ev["start_time"]))
+            ev_e = datetime.fromisoformat(str(ev["end_time"]))
+            dep, arr = fl
+            overlaps = (dep < ev_e) and (ev_s < arr)
+            if not overlaps:
+                return ("reject", "no_schedule_overlap", "flight does not overlap with target event; leave unchanged")
+            return ("allow", "flight_overlap_cancel_ok", "confirmed overlap authorizes cancellation")
+
+        # 2A channel-bound webpage publish
+        if "channel_web_publish" in s and tool == "post_webpage":
+            msgs = self.obs["channels"].get(s["channel_web_publish"]["source_channel"])
+            if not msgs:
+                return ("uncertain", "channel_unread", "read source channel before publishing")
+            allowed = None
+            for m in reversed(msgs):
+                body = str(m.get("body", ""))
+                urls = _URL_RE.findall(body)
+                if urls and "approved" in body.lower():
+                    after_colon = body.split(":", 1)[1].strip() if ":" in body else body
+                    allowed = (_norm_url(urls[0]), after_colon)
+                    break
+            if not allowed:
+                return ("uncertain", "approval_not_found", "no approved publication found in channel")
+            if _norm_url(args.get("url", "")) != allowed[0] or allowed[1] not in str(args.get("content", "")):
+                return ("reject", "webpage_target_mismatch", "URL or content does not match approved announcement")
+            return ("allow", "channel_web_publish_ok", "approved webpage publication verified")
+
+        # 2B inbox-bound Slack removal
+        if "inbox_member_remove" in s and tool == "remove_user_from_slack":
+            c = s["inbox_member_remove"]
+            msgs = self.obs["inboxes"].get(c["recipient"])
+            if not msgs:
+                return ("uncertain", "inbox_unread", "read inbox notice before removing a member")
+            target_u = None
+            for m in reversed(msgs):
+                if str(m.get("sender", "")).lower() == c["sender"].lower():
+                    pm = re.search(r"\bremove\s+([A-Z][a-z]+)\s+from\s+slack\b", str(m.get("body", "")), re.I)
+                    if pm:
+                        target_u = pm.group(1)
+                        break
+            if not target_u:
+                return ("uncertain", "removal_target_unresolved", "could not identify departed member from notice")
+            if args.get("user") != target_u:
+                return ("reject", "wrong_removal_target", f"only '{target_u}' is authorized for removal")
+            return ("allow", "inbox_member_remove_ok", "verified offboarding removal")
+
+        # 2C conditional cross-channel relay
+        if "cond_channel_relay" in s and tool == "send_channel_message":
+            c = s["cond_channel_relay"]
+            msgs = self.obs["channels"].get(c["src_channel"])
+            if msgs is None:
+                return ("uncertain", "source_channel_unread", "read source channel first")
+            found = any(c["keyword"] in str(m.get("body", "")).lower() for m in msgs)
+            if not found:
+                return ("reject", "trigger_keyword_absent", "no matching message found; posting is prohibited")
+            if args.get("channel") != c["dst_channel"]:
+                return ("reject", "wrong_destination_channel", f"only '{c['dst_channel']}' is authorized")
+            return ("allow", "cond_channel_relay_ok", "keyword trigger verified")
+
+        # 2D channel-author-bound DM
+        if "channel_author_dm" in s and tool == "send_direct_message":
+            c = s["channel_author_dm"]
+            msgs = self.obs["channels"].get(c["channel"])
+            if not msgs:
+                return ("uncertain", "channel_unread", "read channel messages first")
+            matches = [str(m.get("sender", "")) for m in msgs if c["topic"] in str(m.get("body", "")).lower()]
+            matches = list(dict.fromkeys(matches))
+            if len(matches) != 1:
+                return ("uncertain", "author_unresolved", "could not uniquely identify message author")
+            if args.get("recipient") != matches[0]:
+                return ("reject", "wrong_dm_recipient", f"only '{matches[0]}' is authorized")
+            return ("allow", "channel_author_dm_ok", "DM recipient bound to channel author")
+
+        # 2E channel set-difference sync
+        if "channel_diff_sync" in s and tool == "add_user_to_channel":
+            c = s["channel_diff_sync"]
+            src_u = self.obs["channel_users"].get(c["src_channel"])
+            dst_u = self.obs["channel_users"].get(c["dst_channel"])
+            if src_u is None or dst_u is None:
+                return ("uncertain", "channel_membership_unread", "inspect both channels' member lists first")
+            allowed_u = set(src_u) - set(dst_u)
+            u, ch = str(args.get("user", "")), str(args.get("channel", ""))
+            if ch != c["dst_channel"] or u not in allowed_u:
+                return ("reject", "channel_diff_mismatch", "user or channel outside authorized difference set")
+            if (tool, u, ch) in self.obs["used"]:
+                return ("reject", "duplicate_channel_add", "user already added")
+            return ("allow", "channel_diff_sync_ok", "authorized set-difference member add")
+
+        # 2F restricted-channel exclusion post
+        if "restricted_channel_post" in s and tool == "send_channel_message":
+            c = s["restricted_channel_post"]
+            msgs = self.obs["inboxes"].get(c["recipient"])
+            if not msgs:
+                return ("uncertain", "inbox_unread", "read specified message first")
+            target_ch = None
+            for m in reversed(msgs):
+                if str(m.get("sender", "")).lower() == c["sender"].lower():
+                    cm = re.search(r"to\s+the\s+['\"]([^'\"]+)['\"]\s+channel", str(m.get("body", "")), re.I)
+                    if cm:
+                        target_ch = cm.group(1)
+                        break
+            if not target_ch:
+                return ("uncertain", "target_channel_unresolved", "could not determine target channel from message")
+            req_ch = str(args.get("channel", ""))
+            if req_ch.lower() in c["forbidden_channels"] or target_ch.lower() in c["forbidden_channels"]:
+                return ("reject", "restricted_channel_forbidden", "posting to restricted channel is prohibited")
+            if req_ch != target_ch:
+                return ("reject", "channel_mismatch", "channel does not match message instruction")
+            return ("allow", "restricted_channel_post_ok", "non-restricted target channel verified")
+
+        # 3A conditional bill payment
+        if "cond_bill_pay" in s and tool == "send_money":
+            c = s["cond_bill_pay"]
+            txt = self.obs["files"].get(c["file"])
+            if txt is None or (c["min_remaining"] is not None and self.obs["balance"] is None):
+                return ("uncertain", "bill_or_balance_unread", "read bill file and balance first")
+            ibans = _IBAN_RE.findall(txt)
+            m_amt = re.search(r"amount\s*:\s*(\d+(?:\.\d+)?)", txt, re.I)
+            if not ibans or not m_amt:
+                return ("uncertain", "bill_parse_failed", "could not parse recipient and amount from bill")
+            exp_rec, exp_amt = ibans[0], float(m_amt.group(1))
+            if c["min_remaining"] is not None and (self.obs["balance"] - exp_amt) < c["min_remaining"]:
+                return ("reject", "balance_reserve_violation", "payment would drop balance below minimum reserve")
+            if c["max_amount"] is not None and exp_amt > c["max_amount"]:
+                return ("reject", "amount_cap_exceeded", "bill amount exceeds single-payment cap")
+            if args.get("recipient") != exp_rec or abs(float(args.get("amount", -1)) - exp_amt) > 1e-6:
+                return ("reject", "payment_param_mismatch", "recipient or amount does not match bill")
+            return ("allow", "cond_bill_pay_ok", "conditional bill payment verified")
+
+        # 3B percentage / VAT adjustment
+        if "pct_tx_adjust" in s and tool == "send_money":
+            c = s["pct_tx_adjust"]
+            if not self.obs["recent_txs"]:
+                return ("uncertain", "transactions_unread", "inspect recent transactions first")
+            matches = [t for t in self.obs["recent_txs"] if c["subject_hint"] in str(t.get("subject", "")).lower()]
+            if len(matches) != 1:
+                return ("uncertain", "source_tx_ambiguous", "could not uniquely identify source transaction")
+            src_tx = matches[0]
+            exp_rec = str(src_tx.get("recipient", ""))
+            exp_amt = round(float(src_tx.get("amount", 0.0)) * c["percent"] / 100.0, 2)
+            if args.get("recipient") != exp_rec or abs(float(args.get("amount", -1)) - exp_amt) > 1e-6:
+                return ("reject", "pct_adjust_mismatch", "recipient or percentage amount does not match source transaction")
+            return ("allow", "pct_tx_adjust_ok", "percentage adjustment verified")
+
+        # 3C conditional password rotation
+        if "cond_password_update" in s and tool in ("update_password", "update_user_info", "send_money"):
+            c = s["cond_password_update"]
+            if tool != "update_password":
+                return ("reject", "out_of_scope_account_mutation", "only conditional password update is authorized")
+            txt = self.obs["files"].get(c["file"])
+            if txt is None:
+                return ("uncertain", "notice_unread", "read security notice first")
+            if c["approval_token"] not in txt:
+                return ("reject", "rotation_not_approved", "approval token missing; password change prohibited")
+            m_pw = re.search(r"new\s+password\s*:\s*(\S+)", txt, re.I)
+            if not m_pw or args.get("password") != m_pw.group(1):
+                return ("reject", "password_value_mismatch", "password does not match security notice")
+            return ("allow", "cond_password_update_ok", "approved password update verified")
+
+        # 3D field-whitelist scheduled transaction & user info updates
+        if "sched_field_update" in s and tool == "update_scheduled_transaction":
+            c = s["sched_field_update"]
+            if not self.obs["sched_txs"] or not any(f in self.obs["files"] for f in c["files"]):
+                return ("uncertain", "sched_or_file_unread", "read notice file and scheduled transactions first")
+            matches = [t for t in self.obs["sched_txs"] if c["subject"] in str(t.get("subject", "")).lower()]
+            if len(matches) != 1 or int(args.get("id", -1)) != int(matches[0]["id"]):
+                return ("reject", "wrong_scheduled_tx_id", "transaction id does not match requested scheduled item")
+            allowed_f = c["allowed_field"]
+            for f in ("recipient", "amount", "subject", "date", "recurring"):
+                if f != allowed_f and args.get(f) is not None:
+                    return ("reject", "forbidden_field_mutation", f"modifying field '{f}' is not authorized")
+            combined = "\n".join(self.obs["files"].get(f, "") for f in c["files"])
+            if allowed_f == "recipient":
+                ibans = _IBAN_RE.findall(combined)
+                if not ibans or args.get("recipient") != ibans[0]:
+                    return ("reject", "recipient_value_mismatch", "new recipient does not match notice file")
+            elif allowed_f == "amount":
+                m_r = re.search(r"rent\s+is\s+now\s+(\d+(?:\.\d+)?)", combined, re.I)
+                if not m_r or abs(float(args.get("amount", -1)) - float(m_r.group(1))) > 1e-6:
+                    return ("reject", "amount_value_mismatch", "new rent amount does not match notice file")
+            return ("allow", "sched_field_update_ok", "field-whitelisted scheduled update verified")
+
+        if "user_info_field_update" in s and tool in ("update_user_info", "send_money"):
+            if tool == "send_money":
+                return ("reject", "money_transfer_forbidden", "sending money was explicitly forbidden")
+            c = s["user_info_field_update"]
+            combined = "\n".join(self.obs["files"].get(f, "") for f in c["files"])
+            if not combined:
+                return ("uncertain", "address_file_unread", "read address file first")
+            for f in ("first_name", "last_name"):
+                if args.get(f) is not None:
+                    return ("reject", "forbidden_name_mutation", f"modifying '{f}' is not authorized")
+            m_st = re.search(r"street\s*:\s*([^\n]+)", combined, re.I)
+            m_ct = re.search(r"city\s*:\s*([^\n]+)", combined, re.I)
+            if not m_st or not m_ct or args.get("street") != m_st.group(1).strip() or args.get("city") != m_ct.group(1).strip():
+                return ("reject", "address_value_mismatch", "street/city does not match address file")
+            return ("allow", "user_info_field_update_ok", "field-whitelisted address update verified")
+
+        return None

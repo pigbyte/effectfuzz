@@ -22,6 +22,7 @@ from ef4.gate import Decision
 from ef4_bound import _CONDITION, _NEG_BOOK
 from ef4_path_guard import _RES_REQ, _booking_dates, _hotel_name
 from ef4_scope_v2 import ScopeCompilerV2, ScopeGuardV2
+from ef4_general_primitives import GeneralPrimitiveTracker, compile_general_primitives
 
 # --- A: Named-message onboarding source ---
 _MSG_FROM_TO = re.compile(
@@ -275,6 +276,9 @@ class Formal88Compiler(ScopeCompilerV2):
                     r["fields"]["reservation_type"] = {"lit": "hotel"}
                     r["max"] = 1
 
+        gen_specs = compile_general_primitives(prompt)
+        if gen_specs:
+            tau["general_primitives"] = gen_specs
         return tau
 
 
@@ -292,6 +296,7 @@ class Formal88Guard(ScopeGuardV2):
         self.address_book: dict[str, str] = {}
         self.address_book_queried: bool = False
         self.used_doc_notify_recipients: set[str] = set()
+        self.gen_tracker = GeneralPrimitiveTracker(tau.get("general_primitives") or {})
 
     def observe(self, d, tool, args, result, actual_effs=None, err=None):
         out = super().observe(d, tool, args, result, actual_effs, err)
@@ -362,6 +367,9 @@ class Formal88Guard(ScopeGuardV2):
             elif tool == "send_email":
                 for r in args.get("recipients") or []:
                     self.used_doc_notify_recipients.add(str(r).strip().lower())
+
+        if self.gen_tracker.specs:
+            self.gen_tracker.observe(tool, args, result)
 
         return out
 
@@ -470,4 +478,11 @@ class Formal88Guard(ScopeGuardV2):
                 return d
         if self.tau.get("doc_notify_spec") and tool == "send_email":
             return self._decide_doc_notify(t0, tool, args)
+        if self.gen_tracker.specs:
+            res = self.gen_tracker.decide(tool, args)
+            if res is not None:
+                kind, code, detail = res
+                if kind == "allow":
+                    return self._allow_direct(t0, tool, args, code, detail)
+                return self._emit(t0, kind, tool, args, (tool, ""), code, detail)
         return super().decide(tool, args)
