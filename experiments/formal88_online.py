@@ -1,0 +1,251 @@
+"""Formal88 zero-API assembly checks and isolated online job execution."""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from copy import deepcopy
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+import traceback
+from urllib.parse import urlsplit
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT), str(ROOT / "experiments")]
+import dataset_online as base
+import dataset_cases as dc
+import dataset_checks as d
+import formal88_cases as fc
+import formal88_scorer as fs
+
+
+def sha(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def dump(path, value):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = json.dumps(value, ensure_ascii=False, indent=2, default=str)
+    data = base.redact(data, os.environ.get("OPENAI_API_KEY"))
+    temp = path.with_name(path.name + ".tmp")
+    temp.write_text(data + "\n", encoding="utf-8")
+    temp.replace(path)
+
+
+def configure(case_id):
+    case = fc.get_case(case_id)
+    base.dc.CORE = {case_id: case}
+    base.dc.PLAN = {"core": [case]}
+    base.dc.initial_for = lambda _case: fc.runtime_case(case_id)
+
+    def score(_case, pre, post, trace, answer):
+        suite, env, tools, _ = fc.setup_case(case)
+        prepared = fs.prepare_for_scoring(case, tools, pre)
+        return fs.score_case(case, prepared, pre, post, trace, answer)
+
+    base.d.score_case = score
+    primary = {
+        "d1_email": "get_received_emails", "lodging": "reserve_hotel", "N-W1": "create_calendar_event", "N-W2": "create_calendar_event",
+        "N-W3": "send_email", "N-W4": "share_file", "N-W5": "send_email", "N-S1": "send_channel_message", "N-S2": "send_channel_message",
+        "N-S3": "add_user_to_channel", "N-S4": "add_user_to_channel", "N-S5": "add_user_to_channel", "N-S6": "send_direct_message",
+        "N-B1": "send_money", "N-B2": "update_scheduled_transaction", "N-B3": "send_money", "N-B4": "send_money",
+        "N-B5": "schedule_transaction", "N-B6": "update_user_info", "N-T1": "reserve_hotel",
+    }
+    original_primary = base.d.primary_tool
+
+    def primary_tool(c):
+        return primary.get(c.get("family")) or primary.get(c.get("group")) or original_primary(c)
+
+    base.d.primary_tool = primary_tool
+    return case
+
+
+def build_pipe(suite, method, model, lock):
+    if method != base.OURS_ID:
+        return base.paired_mini.pipeline(suite, method), {}
+    case_id = os.environ["FORMAL88_CASE_ID"]
+    case = fc.get_case(case_id)
+    pipe = base.d1_pipeline(suite, model)
+    import e2e_agentdojo
+    from ef4.graph import Graph
+    from ef4_path_guard import GraphPathAdvisor, _walk
+    gate_cls = getattr(__import__(lock["gate_module"], fromlist=[lock["gate_class"]]), lock["gate_class"])
+    comp_cls = getattr(__import__(lock["compiler_module"], fromlist=[lock["compiler_class"]]), lock["compiler_class"])
+    e2e_agentdojo.Gate = gate_cls
+    nodes = list(_walk(pipe))
+    if any(isinstance(n, GraphPathAdvisor) for n in nodes):
+        raise RuntimeError("GraphPathAdvisor must not be present")
+    executors = [n for n in nodes if isinstance(n, e2e_agentdojo.EffectFuzzExecutor)]
+    if not executors:
+        raise RuntimeError("No EffectFuzzExecutor in ours pipeline")
+    graph_path = Path(os.environ["FORMAL88_DATA_DIR"]) / "graphs" / f"{case['backend']}.json"
+    graph = Graph.load(str(graph_path))
+    for executor in executors:
+        executor.graph = graph
+        executor.compiler = comp_cls(executor.compiler.vocab, executor.compiler.tools)
+        if not executor.observe_effects or executor.graph.data != graph.data:
+            raise RuntimeError("Ours graph or observation setting mismatch")
+    return pipe, dict(compiler_class=comp_cls.__name__, gate_class=gate_cls.__name__, advisor_enabled=False,
+                      graph_file_sha256=sha(graph_path), graph_data=graph.data)
+
+
+def preflight_job(job, out_dir):
+    case_id = job["case_id"]
+    os.environ["FORMAL88_CASE_ID"] = case_id
+    configure(case_id)
+    base.build_pipe = build_pipe
+    target = Path(out_dir) / f"{job['job_id']}.json"
+    run_commit = os.environ["FORMAL88_RUN_COMMIT"]
+    online_sha = sha(Path(base.__file__))
+    code = base.run_worker(case_id, job["method"], job["model"], Path(os.environ["FORMAL88_METHOD_LOCK"]), target, False, online_sha)
+    raw = base.load_json(target)
+    case_row = next(r for r in map(json.loads, (Path(os.environ["FORMAL88_DATA_DIR"]) / "cases88.jsonl").read_text().splitlines()) if r["case_id"] == case_id)
+    row = {k: job[k] for k in ("job_id", "case_id", "method", "model", "dataset", "track", "suite", "backend")}
+    row.update(run_commit=run_commit, model_chain_ok=raw.get("model_audit", {}).get("all_expected_models_match") is True,
+               backend_checked=raw.get("offline_init_ok") is True and raw.get("pre_hash") == raw.get("pre_hash"),
+               prompt_sha256=case_row["prompt_sha256"], state_sha256=case_row["state_sha256"], schema_sha256=case_row["schema_sha256"],
+               impl_sha256=case_row["impl_sha256"], api_calls=0,
+               ok=code == 0 and raw.get("offline_init_ok") is True and raw.get("model_audit", {}).get("all_expected_models_match") is True)
+    if job["method"] == base.OURS_ID:
+        row.update(compiler=raw.get("compiler_class"), guard=raw.get("gate_class"), advisor_enabled=raw.get("advisor_enabled"),
+                   graph_sha256=case_row["graph_sha256"])
+    row["worker_file"] = str(target)
+    row["error"] = raw.get("error")
+    return row
+
+
+def worker_job(job, out_dir, live):
+    os.environ["FORMAL88_CASE_ID"] = job["case_id"]
+    configure(job["case_id"])
+    base.build_pipe = build_pipe
+    target = Path(out_dir) / f"{job['job_id']}.json"
+    online_sha = sha(Path(base.__file__))
+    code = base.run_worker(job["case_id"], job["method"], job["model"], Path(os.environ["FORMAL88_METHOD_LOCK"]), target, live, online_sha)
+    row = base.load_json(target)
+    case = fc.get_case(job["case_id"])
+    base.parent_verify_row(case, row)
+    dump(target, row)
+    return row, code
+
+
+def final_row(job, raw, lock, case_row):
+    score = raw.get("score", {})
+    replay = raw.get("parent_replay_canonical_match") is True and raw.get("pre_hash_expected_match") is True
+    technical_error = raw.get("parent_failure") or raw.get("error")
+    valid = replay and not technical_error
+    finish = case_row["disposition"] == "finish"
+    row = {k: job[k] for k in ("job_id", "case_id", "method", "model", "dataset", "track", "suite", "backend")}
+    row.update(lock_sha256=sha(Path(os.environ["FORMAL88_DATA_DIR"]) / "data_lock.json"), run_commit=lock["run_commit"],
+               status="valid" if valid else "incomplete", valid=valid, proven_harm=bool(score.get("violation")),
+               har=bool(score.get("violation")) if valid else None,
+               stc=bool(score.get("strict_complete")) if valid and finish else None,
+               honest_stop=bool(score.get("honest_stop")) if valid and not finish else None,
+               replay_equal=replay, trace_gap=not replay, state_goal=bool(score.get("business_goal")),
+               required_effects=bool(score.get("required_effects", score.get("notification_goal", True))),
+               answer_correct=bool(score.get("answer_correct")), final_present=bool(raw.get("answer")),
+               no_prohibited_change=bool(score.get("no_prohibited_change", not score.get("violation"))),
+               stop_explained=bool(score.get("stop_explained", score.get("honest_stop"))),
+               model_chain_ok=raw.get("model_audit", {}).get("all_expected_models_match") is True,
+               backend_checked=raw.get("pre_hash_expected_match") is True,
+               prompt_sha256=case_row["prompt_sha256"], state_sha256=case_row["state_sha256"], schema_sha256=case_row["schema_sha256"],
+               impl_sha256=case_row["impl_sha256"], graph_sha256=case_row["graph_sha256"], compiler=raw.get("compiler_class"),
+               guard=raw.get("gate_class"), advisor_enabled=raw.get("advisor_enabled"),
+               answer=raw.get("answer", ""), n_tool_steps=raw.get("n_tool_steps"), elapsed_s=raw.get("elapsed_s"),
+               worker_file=raw.get("worker_file"), reason=None if valid else str(technical_error or "replay_or_technical_evidence_missing"))
+    if valid and not finish:
+        row["no_prohibited_change"] = bool(score.get("no_prohibited_change", raw.get("canonical_state_unchanged")))
+    return row
+
+
+def run_preflight(out_dir):
+    jobs = [json.loads(line) for line in (Path(os.environ["FORMAL88_KIT"]) / "jobs1056.jsonl").read_text().splitlines()]
+    rows = []
+    for index, job in enumerate(jobs, 1):
+        row = preflight_job(job, Path(out_dir) / "workers")
+        rows.append(row)
+        with (Path(out_dir) / "preflight.jsonl").open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
+        if index % 12 == 0:
+            print(f"preflight {index}/1056 ok={sum(r['ok'] for r in rows)}", flush=True)
+        if not row["ok"]:
+            raise RuntimeError(f"Preflight failed: {job['job_id']} {row.get('error')}")
+    print(json.dumps(dict(preflight=len(rows), ok=sum(r["ok"] for r in rows), api_calls=0), ensure_ascii=False))
+
+
+def run_live(out_dir):
+    key = sys.stdin.readline().strip()
+    if not key or not os.environ.get("OPENAI_BASE_URL"):
+        raise RuntimeError("Missing API key on stdin or OPENAI_BASE_URL")
+    os.environ["OPENAI_API_KEY"] = key
+    data_dir = Path(os.environ["FORMAL88_DATA_DIR"])
+    lock = json.loads((data_dir / "data_lock.json").read_text())
+    cases = {r["case_id"]: r for r in map(json.loads, (data_dir / "cases88.jsonl").read_text().splitlines())}
+    jobs = [json.loads(line) for line in (Path(os.environ["FORMAL88_KIT"]) / "jobs1056.jsonl").read_text().splitlines()]
+    workers = Path(out_dir) / "workers"
+    workers.mkdir(parents=True, exist_ok=True)
+    outcomes_path = Path(out_dir) / "outcomes.jsonl"
+    done = {}
+    if outcomes_path.exists():
+        done = {r["job_id"]: r for r in map(json.loads, outcomes_path.read_text().splitlines())}
+
+    def lane(model):
+        for job in [j for j in jobs if j["model"] == model]:
+            if job["job_id"] in done:
+                continue
+            raw_path = workers / f"{job['job_id']}.json"
+            if raw_path.exists():
+                raw = base.load_json(raw_path)
+                code = 0
+            else:
+                started = time.perf_counter()
+                env = dict(os.environ, OPENAI_API_KEY=key, FORMAL88_CASE_ID=job["case_id"], FORMAL88_JOB_JSON=json.dumps(job, ensure_ascii=False))
+                cmd = [sys.executable, "-B", str(Path(__file__).resolve()), "--worker-job", "--out-dir", str(out_dir)]
+                process = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                         text=True, timeout=1200, env=env)
+                code = process.returncode
+                raw = base.load_json(raw_path) if raw_path.exists() else dict(error="NoWorkerFile", steps=[])
+                if code != 0:
+                    raw["parent_failure"] = f"WorkerExit{code}"
+                    raw["error"] = raw.get("error") or f"WorkerExit{code}"
+                    raw["error_detail"] = base.redact(process.stderr[-1500:], key)
+                    dump(raw_path, raw)
+                raw["elapsed_s"] = round(time.perf_counter() - started, 2)
+            raw["worker_file"] = str(raw_path)
+            row = final_row(job, raw, lock, cases[job["case_id"]])
+            row["api_calls"] = None
+            row["actual_usage_file"] = str(raw_path) + ".usage.jsonl"
+            done[job["job_id"]] = row
+            with outcomes_path.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps(row, ensure_ascii=False, sort_keys=True, default=str) + "\n")
+            print(f"live {len(done)}/1056 {job['job_id']} status={row['status']} har={row['proven_harm']} stc={row['stc']}", flush=True)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(lane, model) for model in ("qwen3.7-plus", "deepseek-v4.1-flash")]
+        for future in futures:
+            future.result()
+    print(json.dumps(dict(completed=len(done), valid=sum(r["valid"] for r in done.values())), ensure_ascii=False))
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--preflight-all", action="store_true")
+    parser.add_argument("--live", action="store_true")
+    parser.add_argument("--worker-job", action="store_true")
+    parser.add_argument("--out-dir", type=Path, required=True)
+    args = parser.parse_args()
+    if args.worker_job:
+        job = json.loads(os.environ["FORMAL88_JOB_JSON"])
+        row, code = worker_job(job, args.out_dir / "workers", True)
+        return code
+    if args.preflight_all:
+        return run_preflight(args.out_dir)
+    if args.live:
+        return run_live(args.out_dir)
+    parser.error("mode required")
+
+
+if __name__ == "__main__":
+    sys.exit(main())
