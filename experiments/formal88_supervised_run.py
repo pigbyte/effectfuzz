@@ -151,7 +151,9 @@ def render_feedback_md(gate_result: dict, out_dir: Path, wave_idx: int) -> str:
 def push_feedback_to_github(report_dir: Path, feedback_branch: str, commit_msg: str) -> bool:
     """Commit ONLY sanitized checkpoint reports (never keys/raw logs) and push to feedback_branch."""
     try:
-        subprocess.run(["git", "add", str(report_dir)], cwd=ROOT, check=True)
+        publish_dir = ROOT / "results/effect_formal88/feedback"
+        shutil.copytree(report_dir, publish_dir, dirs_exist_ok=True)
+        subprocess.run(["git", "add", str(publish_dir)], cwd=ROOT, check=True)
         diff = subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=ROOT)
         if diff.returncode == 0:
             return True
@@ -203,6 +205,8 @@ def main() -> int:
         with tempfile.TemporaryDirectory(prefix=f"formal88_wave{wave}_") as tmp:
             tmp_kit = Path(tmp)
             shutil.copyfile(kit_dir / "targets88.json", tmp_kit / "targets88.json")
+            shutil.copyfile(kit_dir / "prompts88.draft.jsonl", tmp_kit / "prompts88.draft.jsonl")
+            shutil.copytree(kit_dir / "inputs", tmp_kit / "inputs")
             (tmp_kit / "jobs1056.jsonl").write_text(
                 "\n".join(json.dumps(j, ensure_ascii=False) for j in chunk) + "\n", encoding="utf-8"
             )
