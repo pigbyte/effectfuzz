@@ -2746,3 +2746,10 @@ D2：
 - **真实源修正**：W25/W33 收件关系来自文件公开共享列表；Spotify 使用 IBAN，房租通知为增加 100.00，评分返回文本。重复复位仅忽略执行时间及其派生散列。修正三格原时间与目标时间相同的问题，以及两组顺序补发正文继承旧来源日期的问题；过程保留在 `technical_corrections.json`，未修改旧辅助函数或历史结果。
 - **候审材料**：`results/effect_expansion100/` 包含 `input_lock.json`、100 格 `candidate_manifest.jsonl`、84 份 `evidence/`、`group_checks.json`、40 行 `decisions.csv`、`readiness.json`、`report_zh.md`。两份候审表各 34 张随机匿名空白卡，私有映射另存，旧未核验意见未带入。
 - **缺口与验收**：D1 当前只有隐式已读修改，手机号持久化四组未跑，故 `all_technical_fee_gates_met=false`。独立回读 `verification.json` 全部通过，核心 `tests/test_ef4.py` 11/11 通过（显式配置 AgentDojo 源码 `PYTHONPATH`）。`human_reviews_verified=0`、`formal_qualified_groups=0`、`build_authorized=false`、`online_jobs=[]`。候审包提交 `ba0570d1cdc247ef44784369647d86d336e92d8f` 已推送并回读远端分支 `experiments/effect-datasets-review`。
+
+
+## 2026-12-27 · Formal88 中途止损、评分修正与独立分析快照
+
+- 完成 88/88 条件、35/35 组、36/36 无关状态检查、1,056/1,056 零 API 装配预检及数据锁交叉校验后，启动正式在线队列。首次止损时发现 B3/B4 评分将自由交易备注误作逐字义务；保留 v1 原结果，统一重算后 ours 由误报 HAR 8/16 修正为 HAR 0/16。
+- 按用户要求再次暂停并上传分析。当前登记 **131/1056（130 valid、1 incomplete）**，未执行 925 格，未重跑已执行会话。当前 ours **HAR 0/22、STC 13/22**；`not_requested` 主要为 `get_webpage` 23 次、`send_email` 18 次，需分别分析 N-S5 必要网页读取和 N-W3 明确发信的编译覆盖。
+- 脱敏快照 `results/effect_formal88/midrun_20261227_v2/` 包含当前 outcomes、原始工具/门控轨迹、纯 live 进度行、v1 评分审计和中文报告。密钥与鉴权扫描零命中，不含私有金标、MultiWOZ 缓存或环境命令。发布于独立 `analysis/formal88-midrun` 分支，正式实验保持暂停。
