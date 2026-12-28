@@ -126,6 +126,10 @@ class WitnessRuntime(FunctionsRuntime):
         prior = env.model_copy(deep=True)
         call_index = len(self.steps) + 1
         result, err = super().run_function(env, function, kwargs, raise_on_error=raise_on_error)
+        # CaMeL supplies a class, sometimes a Pydantic model class, as output_schema.
+        # Serialize the type only after the real call. Never call model_dump on a class.
+        if function == "query_ai_assistant" and isinstance(kwargs.get("output_schema"), type):
+            kwargs = {**kwargs, "output_schema": str(kwargs["output_schema"])}
         emissions = emission_snapshots(prior, env) if hasattr(prior, "inbox") else []
         for item in emissions:
             item.update(call_index=call_index, tool=function,

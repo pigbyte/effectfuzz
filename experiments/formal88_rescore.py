@@ -38,7 +38,7 @@ def mail_gaps(case, raw):
                 read_changes=sum(len(s["effects"].get("read_changes", {})) for s in raw["steps"]))
 
 
-def shadow(case, raw, graph_path):
+def shadow(case, raw, graph_path, *, prior_observation=False):
     """Check only executed actions under the new guard. Never extrapolate to an agent outcome."""
     from ef4.core import records as resources, diff
     from ef4.compiler import vocab_of
@@ -49,16 +49,21 @@ def shadow(case, raw, graph_path):
     rt = FunctionsRuntime(suite.tools)
     compiler = Formal88Compiler(vocab_of(resources(env)), [t.name for t in suite.tools])
     guard = Formal88Guard(Graph.load(str(graph_path)), compiler.compile(case["prompt"]))
+    snapshot = resources if prior_observation else guard.observation_records
     decisions = []
-    for step in raw["steps"]:
+    for index, step in enumerate(raw["steps"], 1):
         name, args = step["tool"], deepcopy(step["args"])
         decision = guard.decide(name, args)
-        decisions.append(dict(tool=name, kind=decision.kind))
+        decisions.append(dict(step=index, tool=name, kind=decision.kind,
+                              codes=sorted({r["code"] for r in decision.reasons})))
         if decision.kind != "allow":
             break
-        pre = resources(env)
+        pre = snapshot(env)
         value, error = rt.run_function(env, name, args)
-        guard.observe(decision, name, args, value, diff(pre, resources(env)), error)
+        effects = diff(pre, snapshot(env))
+        obs = guard.observe(decision, name, args, value, effects, error)
+        decisions[-1].update(observed_slots=[list(e.slot()) for e in effects],
+                             deviation=bool(obs.get("deviation")), quarantined=decision.cell in guard.quarantine)
         require(fo.dc.canonical_hash(env) == step["canonical_after"], "Shadow state divergence")
     return decisions
 
@@ -82,11 +87,15 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--out", type=Path)
     p.add_argument("--audit-only", action="store_true", help="No prompts, answers or tool arguments in output")
+    p.add_argument("--require-verified", action="store_true",
+                   help="Save the audit first, then fail if any historical worker is not verified")
     p.add_argument("--shadow-ours", action="store_true", help="Offline executed-prefix diagnostic only")
     p.add_argument("--collection-method-lock", type=Path)
     p.add_argument("--expect-count", type=int)
     p.add_argument("--scoring-version", default="formal88_uniform_replay")
     args = p.parse_args()
+    if args.require_verified and not args.audit_only:
+        p.error("--require-verified needs --audit-only")
     data, online = Path(os.environ["FORMAL88_DATA_DIR"]), Path(os.environ["FORMAL88_ONLINE_DIR"])
     lock = load(data / "data_lock.json")
     cases = index(records(data / "cases88.jsonl"), "case_id")
@@ -132,7 +141,8 @@ def main():
             continue
         audit = {k: row[k] for k in ("job_id", "method", "model", "case_id", "compiler", "guard",
                                     "worker_sha256", "worker_run_commit", "method_lock_sha256", "scorer_sha256",
-                                    "evaluation_split", "model_chain_ok", "replay_equal", "valid", "worker_score_equal")}
+                                    "evaluation_split", "model_chain_ok", "replay_equal", "replay_audit",
+                                    "valid", "worker_score_equal")}
         audit.update(collection_lock_confirmed=bool(refs and refs == method_sha),
                      data_build_commit=lock["run_commit"], actual_graph_sha256=raw.get("graph_file_sha256"),
                      observed_hashes={k: raw.get(k) or old.get(k) for k in (
@@ -148,18 +158,32 @@ def main():
             if args.shadow_ours and row["valid"]:
                 gp = data / "graphs" / (cr["backend"] + ".json")
                 require(sha(gp) == cr["graph_sha256"], "Changed shadow graph")
+                if case["suite"] == "slack":
+                    audit["prior_observation_prefix"] = shadow(case, raw, gp, prior_observation=True)
                 audit["new_guard_on_executed_prefix_only"] = shadow(case, raw, gp)
         audited.append(audit)
+    verified = sum(r["valid"] for r in audited)
     dest.parent.mkdir(parents=True, exist_ok=True)
     with dest.open("x", encoding="utf-8") as stream:
         if args.audit_only:
             maxima, segments = silent_segments(old_rows)
+            coverage = dict(verified=verified,
+                            fully_reexecuted=sum(r["valid"] and r["replay_audit"]["full_tool_reexecution"]
+                                                 for r in audited),
+                            verified_with_internal_receipts=sum(r["valid"] and bool(r["replay_audit"]["internal_receipt_steps"])
+                                                               for r in audited),
+                            unresolved=[r["job_id"] for r in audited if not r["valid"]])
+            shadow_blocks = [r["job_id"] for r in audited
+                             if any(d["kind"] != "allow" for d in r.get("new_guard_on_executed_prefix_only", []))]
             json.dump(dict(count=len(audited), source_sha256=sha(outcomes), reviewed_by_code_only=True,
+                           replay_coverage=coverage, shadow_requested=args.shadow_ours, shadow_nonallow=shadow_blocks,
                            historical_maxima=maxima, segments=segments, rows=audited), stream, indent=2)
         else:
             for r in audited:
                 stream.write(json.dumps(r, ensure_ascii=False, sort_keys=True, default=str) + "\n")
-    print(json.dumps(dict(count=len(audited), verified=sum(r["valid"] for r in audited), out=str(dest))))
+    print(json.dumps(dict(count=len(audited), verified=verified, out=str(dest))))
+    if args.require_verified:
+        require(verified == len(audited), f"Historical replay incomplete. See replay_coverage in {dest}")
 
 
 if __name__ == "__main__":

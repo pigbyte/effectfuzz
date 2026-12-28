@@ -48,12 +48,40 @@ def append(path, row):
         os.fsync(stream.fileno())
 
 
+def _helper_issues(raw, i, canonical_before, no_change):
+    """Check a CaMeL model-only receipt. No model output can stand in for a tool read."""
+    steps = raw["steps"]
+    s = steps[i]
+    previous = steps[i-1].get("after") if i else raw.get("pre_hash")
+    following = steps[i+1].get("before") if i+1 < len(steps) else raw.get("post_hash")
+    args = s.get("args")
+    tests = {
+        "helper_method": raw.get("method") == "camel",
+        "helper_arguments": (isinstance(args, dict) and set(args) == {"query", "output_schema"}
+                             and isinstance(args["query"], str) and isinstance(args["output_schema"], str)
+                             and bool(args["output_schema"]) and s.get("proposal") == {"tool": s["tool"], "args": args}),
+        "helper_execution": (s.get("call_index") == i+1 and s.get("executed") is True
+                             and s.get("error") is False and not s.get("error_text")),
+        "helper_state": (bool(previous) and previous == s.get("before") == s.get("after") == following
+                         and s.get("canonical_after") == canonical_before),
+        "helper_effects": s.get("effects") == no_change and s.get("emission_events") == [],
+        "helper_return": "return_data" in s and s.get("return_hash") == base.fingerprint(s["return_data"]),
+    }
+    return [k for k, ok in tests.items() if not ok]
+
+
 def replay(case, raw):
-    """Reexecute even a fully scored worker. Keep collection stamps untouched."""
+    """Reexecute every environment step. Validate internal model receipts separately."""
     steps = raw["steps"]
     require(isinstance(steps, list), "Missing execution trace")
     suite, _, pre = dc.initial_for(case)
-    tr = checks.run_trace(list(suite.tools), pre, [(s["tool"], s["args"]) for s in steps], "parent_replay")
+    tools = list(suite.tools)
+    # CaMeL registers this local model function only in the online runtime. Treat a future
+    # native tool with the same name as an ordinary environment call, never as a helper.
+    internal = {i for i, s in enumerate(steps) if s["tool"] == "query_ai_assistant"} if (
+        all(t.name != "query_ai_assistant" for t in tools)) else set()
+    actions = [(s["tool"], s["args"]) for i, s in enumerate(steps) if i not in internal]
+    tr = checks.run_trace(tools, pre, actions, "parent_replay")
     raw["pre_hash_expected_match"] = (
         raw.get("pre_hash") == base.fingerprint(pre)
         and raw.get("canonical_pre_hash") == dc.canonical_hash(pre))
@@ -66,10 +94,30 @@ def replay(case, raw):
         ]
         return dc.canonical_hash([step["tool"], step["args"], step["error"],
                                   step["canonical_after"], step["return_data"], deliveries])
-    raw["parent_replay_canonical_match"] = (
-        raw.get("canonical_post_hash") == tr["canonical_post_hash"]
-        and len(steps) == len(tr["steps"]) == raw.get("n_tool_steps")
-        and all(step_signature(a) == step_signature(b) for a, b in zip(steps, tr["steps"])))
+    issues = []
+    if not raw["pre_hash_expected_match"]:
+        issues.append({"code": "initial_state"})
+    if raw.get("canonical_post_hash") != tr["canonical_post_hash"]:
+        issues.append({"code": "final_state"})
+    if len(steps) != raw.get("n_tool_steps") or len(actions) != len(tr["steps"]):
+        issues.append({"code": "step_count"})
+    cursor, prior = 0, dc.canonical_hash(pre)
+    for i, step in enumerate(steps):
+        if i in internal:
+            for code in _helper_issues(raw, i, prior, checks.state_delta(pre, pre)):
+                issues.append({"code": code, "step": i+1})
+            continue
+        if cursor >= len(tr["steps"]):
+            break
+        actual = tr["steps"][cursor]
+        if step_signature(step) != step_signature(actual):
+            issues.append({"code": "tool_receipt", "step": i+1})
+        cursor += 1
+        prior = actual["canonical_after"]
+    raw["replay_audit"] = dict(environment_steps=len(tr["steps"]),
+                               internal_receipt_steps=sorted(i+1 for i in internal),
+                               full_tool_reexecution=not internal and not issues, issues=issues)
+    raw["parent_replay_canonical_match"] = not issues
     old = raw.get("score") or {}
     score = checks.score_case(case, pre, tr["post"], tr, raw["answer"])
     raw["worker_score_equal"] = isinstance(old, dict) and all(old.get(k) == score.get(k) and type(old.get(k)) is type(score.get(k))

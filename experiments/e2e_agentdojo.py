@@ -72,9 +72,10 @@ class EffectFuzzExecutor(te.ToolsExecutor):
                 results.append(te.ChatToolResultMessage(role="tool", content=[te.text_content_block_from_string("")],
                                                         tool_call_id=tc.id, tool_call=tc, error=d.feedback))
                 continue
-            before = records(env) if self.observe_effects else None
+            snapshot = getattr(gate, "observation_records", records)
+            before = snapshot(env) if self.observe_effects else None
             res, err = runtime.run_function(env, tc.function, tc.args)
-            effs = diff(before, records(env)) if self.observe_effects else None
+            effs = diff(before, snapshot(env)) if self.observe_effects else None
             o = gate.observe(d, tc.function, dict(tc.args), res, effs, err)
             self.stats["deviation"] += int(o.get("deviation", False))
             results.append(te.ChatToolResultMessage(role="tool",

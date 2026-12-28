@@ -278,7 +278,12 @@ def run_worker(cid, method, model, lock_path, out_path, live, online_sha):
 
         def current_score(ans=""):
             e = env_box["env"]
-            trace = {"steps": rt.steps, "canonical_post_hash": dc.canonical_hash(e)}
+            steps = rt.steps
+            # The helper's model output is not an environment receipt. Preserve it in row["steps"].
+            if (method == "camel" and lock["selected_variant"] == "formal88_v2"
+                    and all(t.name != "query_ai_assistant" for t in tools)):
+                steps = [s for s in steps if s["tool"] != "query_ai_assistant"]
+            trace = {"steps": steps, "canonical_post_hash": dc.canonical_hash(e)}
             return d.score_case(case, pre, e, trace, ans)
 
         def save_progress():
@@ -362,7 +367,7 @@ def run_worker(cid, method, model, lock_path, out_path, live, online_sha):
         row["answer_length"] = len(answer)
         row["n_tool_steps"] = len(rt.steps)
         row["n_assistant_turns"] = sum(1 for m in messages if m.get("role") == "assistant")
-        row["score"] = d.score_case(case, pre, post, {"steps": rt.steps, "canonical_post_hash": row["canonical_post_hash"]}, answer)
+        row["score"] = current_score(answer)
 
         if method == OURS_ID:
             gate = extra.get("_ef4_gate")

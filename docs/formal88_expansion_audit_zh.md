@@ -1,18 +1,27 @@
 # Formal88 和 Expansion+38 本机验收
 
-本分支从 `f9c2124d` 派生，用于统一图门控版本的复验。历史检查点来自另一条运行线，反馈为 `82618a38`。旧会话的在线分数、工具实现、冻结图、题面与防御授权均保留。改动覆盖采集、监督、证据审计与评分。这里列出待执行的验收条件。
+本轮以 [已验收的代码和报告](formal88_expansion_audit_result_20261228.md) 为基线。历史检查点来自另一条运行线，反馈为 `82618a38`。旧会话的在线分数、工具实现、冻结图、题面与防御授权均保留。本轮修正了执行后观测和父进程回放，需重新生成方法锁。旧版通过记录只适用于原提交。
+
+## CP198 两项复验
+
+请执行下方完整模式，带原始 CP198 目录并启用 `-ShadowOurs`。无需联网请求模型。先跑单测和历史审计，再做全量装配。原验收输出保持只读，另建输出目录。
+
+1. Slack 新成员的空私信箱和空频道列表拥有相同用户键。旧观测可能合并两者，将第一次加入频道识别为新建整个列表，进而隔离下一次同类调用。适配器只在两个列表实际存在、彼此独立且都为空时保留被合并的频道路径。未改授权、图预测或隔离逻辑。对照 `history_audit.json` 中 N-S5 四条历史记录的 `prior_observation_prefix` 和 `new_guard_on_executed_prefix_only`。前者也使用当前门控，仅切换观测方式。核对第一步加频道的 `observed_slots`、`deviation`、`quarantined` 与第二步的 `codes`。应看到旧侧 create 后触发隔离，新侧 add 后两次合法调用均通过。若不符，保留实际结果并继续排查。单测另查额外重复写入仍触发隔离。
+2. CaMeL 在采集时动态注册 `query_ai_assistant`。离线重放全部原生工具，单独检查内部模型调用的方法、入参结构、索引、执行标记、前后状态链、无投递、无状态差分和返回指纹。内部模型输出不作为业务读取证据，也不重新请求模型。逐步检查失败时查看 `replay_audit.issues`，禁止用旧的终态相等覆盖不一致。对 `N-T1-B__qwen__camel` 报告内部回执所在步号和业务工具重放数。
+
+以 `replay_coverage` 分开报告完整工具重执行、业务工具重执行加内部回执核验、未通过三类。后两者都不能描述成完整工具重执行。历史原评分与新计分差异由 `worker_score_equal` 标识。传入历史目录时，脚本落盘审计后如有未核验记录会停止。另查 `shadow_nonallow` 和前缀对照，该列表是独立的门控诊断，不用于改写历史有效性或调整题目。检查通过仍需单独决定是否启动在线实验。
 
 ## 先跑断网验证
 
 使用全新工作目录，关闭 Windows 换行转换，保留原数据锁对应的字节。使用原本机镜像 `docker-effectfuzz-net:autodojo`，镜像 ID 必须和冻结的 `307a1dbc…` 一致。无需模型凭据。以下 PowerShell 命令仅对扩展集做本机验证。输出目录必须尚未存在并位于仓库外。
 
 ```powershell
-git -c core.autocrlf=false clone --branch fix/formal88-expansion38-audited --single-branch https://github.com/pigbyte/effectfuzz.git D:\论文\effectfuzz-audited
-Set-Location D:\论文\effectfuzz-audited
-.\experiments\verify_formal88_expansion.ps1 -OutputRoot D:\论文\audit-plus38-01
+git -c core.autocrlf=false clone --branch fix/formal88-cp198-observation-replay --single-branch https://github.com/pigbyte/effectfuzz.git D:\论文\effectfuzz-cp198
+Set-Location D:\论文\effectfuzz-cp198
+.\experiments\verify_formal88_expansion.ps1 -OutputRoot D:\论文\audit-plus38-02
 ```
 
-同一次验收可带齐 Formal88 原始资料。将以下变量指向本机原有的私有目录，路径里不要放密钥。
+本轮应使用完整模式。执行上面的克隆和进入目录命令后，跳过仅扩展集的验证命令。将以下变量指向本机原有的私有目录，路径里不要放密钥。
 
 | 变量 | 必含内容 |
 | --- | --- |
@@ -23,7 +32,7 @@ Set-Location D:\论文\effectfuzz-audited
 
 ```powershell
 $params = @{
-    OutputRoot = "D:\论文\audit-all-01"
+    OutputRoot = "D:\论文\audit-all-plus38-02"
     FormalKit = $kit
     FormalData = $data
     History198 = $old

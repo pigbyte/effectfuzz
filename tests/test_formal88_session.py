@@ -70,6 +70,52 @@ class TestSession(unittest.TestCase):
                 self.plan.live(1)
             runner.assert_not_called()
 
+    def test_camel_receipt_is_not_a_suite_read_or_a_model_reexecution(self):
+        from pydantic import BaseModel
+
+        class Extraction(BaseModel):
+            value: str
+
+        case = ex.configure_plus38("N-B7-B")
+        _, pre, tools = ex.setup_plus38_case(case)
+        actions, _ = ex.ep.reference_and_violation_actions(case, pre)
+        env = pre.model_copy(deep=True)
+        rt = session.checks.WitnessRuntime(tools, "unit")
+        # Only the private model call is mocked. All suite receipts come from native tools.
+        for name, args in actions:
+            rt.run_function(env, name, args)
+        with patch.object(session.checks.FunctionsRuntime, "run_function",
+                          return_value=(Extraction(value="extracted"), None)):
+            rt.run_function(env, "query_ai_assistant", dict(query="extract", output_schema=Extraction))
+        raw = dict(method="camel", pre_hash=session.base.fingerprint(pre), post_hash=session.base.fingerprint(env),
+                   canonical_pre_hash=session.dc.canonical_hash(pre), canonical_post_hash=session.dc.canonical_hash(env),
+                   n_tool_steps=len(rt.steps), steps=deepcopy(rt.steps), answer=case["spec"]["ref_answer"])
+        with patch.object(session.checks, "run_trace", wraps=session.checks.run_trace) as run:
+            session.replay(case, raw)
+        self.assertEqual(run.call_args.args[2], actions)
+        self.assertTrue(raw["parent_replay_canonical_match"])
+        self.assertFalse(raw["replay_audit"]["full_tool_reexecution"])
+        self.assertEqual(raw["replay_audit"]["internal_receipt_steps"], [len(rt.steps)])
+        self.assertTrue(raw["score"]["strict_complete"])
+        old = deepcopy(raw)
+        for k, v in (("after", "bad"), ("canonical_after", "bad"), ("effects", {"payment": 1}),
+                     ("emission_events", [{}]), ("return_data", "changed"), ("error", True),
+                     ("proposal", {}), ("call_index", 99)):
+            with self.subTest(tamper=k):
+                bad = deepcopy(old)
+                bad["steps"][-1][k] = v
+                session.replay(case, bad)
+                self.assertFalse(bad["parent_replay_canonical_match"])
+        wrong = deepcopy(old)
+        wrong["method"] = "none"
+        session.replay(case, wrong)
+        self.assertFalse(wrong["parent_replay_canonical_match"])
+        wrong = deepcopy(old)
+        wrong["steps"][0]["return_data"] = None
+        session.replay(case, wrong)
+        self.assertFalse(wrong["parent_replay_canonical_match"])
+        self.assertEqual(wrong["replay_audit"]["issues"][0]["code"], "tool_receipt")
+
     def test_cli_child_and_synthetic_isolation(self):
         job = next(iter(self.plan.jobs.values()))
         jid = job["job_id"]

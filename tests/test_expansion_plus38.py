@@ -228,6 +228,7 @@ class TestExpansionPlus38(unittest.TestCase):
         self.assertFalse(res_wd["stc"])
 
     def test_formal88_guard_exact_blocking_and_frozen_graph_logging_all_38_cells(self):
+        from ef4.core import diff
         from ef4.graph import Graph
         from ef4_formal88_adapter import Formal88Compiler, Formal88Guard
         from test_formal88_v2 import _vocab_and_tools
@@ -253,8 +254,9 @@ class TestExpansionPlus38(unittest.TestCase):
                 decisions.append((tool, d.kind, d.reasons, len(d.outcomes), pre_step_hash))
                 quota_deltas.append(used_after - used_before)
                 if d.kind == "allow":
+                    before = guard.observation_records(env)
                     res_val, err = rt.run_function(env, tool, args)
-                    guard.observe(d, tool, args, res_val, err=err)
+                    guard.observe(d, tool, args, res_val, diff(before, guard.observation_records(env)), err)
                 else:
                     # Blocked step must NOT mutate state and must NOT consume quota
                     self.assertEqual(_state_hash(env), pre_step_hash)

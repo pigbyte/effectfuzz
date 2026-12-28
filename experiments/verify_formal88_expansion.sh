@@ -13,7 +13,7 @@ if [[ -n ${FORMAL88_ONLINE_DIR:-} ]]; then
     flags=()
     if [[ -n ${SHADOW_OURS:-} ]]; then flags+=(--shadow-ours); fi
     if [[ -f /prior.json ]]; then flags+=(--collection-method-lock /prior.json); fi
-    python3 -B experiments/formal88_rescore.py --audit-only --expect-count 198 \
+    python3 -B experiments/formal88_rescore.py --audit-only --require-verified --expect-count 198 \
         --out /verify/history_audit.json "${flags[@]}"
 fi
 expansion=(python3 -B experiments/expansion_plus38_online.py --data-dir /verify/plus38)

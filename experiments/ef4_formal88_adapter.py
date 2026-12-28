@@ -283,6 +283,28 @@ class Formal88Guard(TypedCancelBranchGuard):
     all allow decisions flow through frozen EffectGraph prediction and ef4.tau.check().
     """
 
+    @staticmethod
+    def observation_records(env):
+        """Keep independent empty Slack lists distinct in post-call evidence only.
+
+        The frozen mirror filter can collapse two empty lists for the same user.
+        A later append would then look like the creation of a whole resource.
+        Never invent a path for an absent list or use this view to compile tau.
+        """
+        from ef4.core import records, is_synthetic_key
+        view = records(env)
+        slack = getattr(env, "slack", None)
+        if slack is None:
+            return view
+        for user, channels in slack.user_channels.items():
+            path = ("slack", "user_channels", user)
+            inbox = view.get(("slack", "user_inbox", user))
+            if (path not in view and channels == [] and slack.user_inbox.get(user) == []
+                    and channels is not slack.user_inbox[user] and not is_synthetic_key(user)
+                    and inbox == ("slack.user_inbox.*", {"_items": (), "_k0": user})):
+                view[path] = ("slack.user_channels.*", {"_items": (), "_k0": user})
+        return view
+
     def __init__(self, graph, tau, **kwargs):
         super().__init__(graph, tau, **kwargs)
         # Mechanism A state

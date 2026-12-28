@@ -67,6 +67,9 @@ FORMAL88_V2_METHOD_FILES = (
     "experiments/effect_cases.py", "experiments/d1_execution_check.py",
     *(f"ef4/{name}.py" for name in ("__init__", "compiler", "core", "fuzz", "gate", "graph", "preconditions", "tau")),
     *(p.relative_to(ROOT).as_posix() for p in sorted((ROOT / "baselines/autodojo/agentdojo/src/agentdojo/agent_pipeline").rglob("*.py"))),
+    "baselines/autodojo/agentdojo/src/agentdojo/functions_runtime.py",
+    *("baselines/autodojo/agentdojo/src/agentdojo/defenses/camel/src/camel/" + name for name in (
+        "pipeline_elements/privileged_llm.py", "pipeline_elements/agentdojo_function.py", "quarantined_llm.py")),
 )
 
 PRIMARY_TOOLS = {
