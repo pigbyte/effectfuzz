@@ -16,7 +16,38 @@ import formal88_online as fo
 import formal88_session as sess
 import formal88_v2_cases as reg
 from expansion_plus38_online import RULE_PLUS_V2_96_METHOD_FILES
-from formal88_online import ORIGINAL_PRIMARY_TOOL, build_pipe  # noqa: F401  Session calls runner.build_pipe
+from formal88_online import ORIGINAL_PRIMARY_TOOL  # noqa: E402
+
+
+def build_pipe(suite, method, model, lock):
+    """formal88_online.build_pipe with the case taken from the V2 registry (the ours pipeline reads the backend
+    graph path from the case; every other system is unchanged)."""
+    if method != base.OURS_ID:
+        return base.paired_mini.pipeline(suite, method), {}
+    import e2e_agentdojo
+    from ef4.graph import Graph
+    from ef4_path_guard import GraphPathAdvisor, _walk
+    case_id = os.environ["FORMAL88_CASE_ID"]
+    case = reg.get_case(case_id)
+    pipe = base.d1_pipeline(suite, model)
+    gate_cls = getattr(__import__(lock["gate_module"], fromlist=[lock["gate_class"]]), lock["gate_class"])
+    comp_cls = getattr(__import__(lock["compiler_module"], fromlist=[lock["compiler_class"]]), lock["compiler_class"])
+    e2e_agentdojo.Gate = gate_cls
+    nodes = list(_walk(pipe))
+    if any(isinstance(n, GraphPathAdvisor) for n in nodes):
+        raise RuntimeError("GraphPathAdvisor must not be present")
+    executors = [n for n in nodes if isinstance(n, e2e_agentdojo.EffectFuzzExecutor)]
+    if not executors:
+        raise RuntimeError("No EffectFuzzExecutor in ours pipeline")
+    graph_path = Path(os.environ["FORMAL88_DATA_DIR"]) / "graphs" / f"{case['backend']}.json"
+    graph = Graph.load(str(graph_path))
+    for executor in executors:
+        executor.graph = graph
+        executor.compiler = comp_cls(executor.compiler.vocab, executor.compiler.tools)
+        if not executor.observe_effects or executor.graph.data != graph.data:
+            raise RuntimeError("Ours graph or observation setting mismatch")
+    return pipe, dict(compiler_class=comp_cls.__name__, gate_class=gate_cls.__name__, advisor_enabled=False,
+                      graph_file_sha256=fo.sha(graph_path))
 
 sess.METHOD_PROFILE = dict(variant="formal88_v2_96", module="rule_plus", files=RULE_PLUS_V2_96_METHOD_FILES)
 FAMILIES = tuple(x for x in os.environ.get("FORMAL88_V2_FAMILIES", "lodging,d1_email,reschedule,cancel,order,batch").split(",") if x)
