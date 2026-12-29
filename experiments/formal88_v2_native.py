@@ -47,6 +47,16 @@ def groups(spec: dict) -> dict:
     return out
 
 
+PRIMARY = {"offboard": "remove_user_from_slack", "created_file_share": "share_file", "doc_role_email": "send_email",
+           "membership_scope": "send_channel_message", "message_channel": "send_channel_message", "latest_payment_amount": "schedule_transaction",
+           "notice_amount_update": "update_scheduled_transaction", "rating_choice": "reserve_hotel", "notice_update_one": "update_scheduled_transaction",
+           "roster_channel_filter": "send_direct_message", "cancel_batch": "cancel_calendar_event"}
+
+
+def primary_tool(case) -> str | None:
+    return PRIMARY.get(case["spec"]["kind"])
+
+
 def identity(target: dict, spec: dict, prompt: str) -> dict:
     fam = spec["family"]
     return dict(case_id=target["case_id"], id=target["case_id"], group=target["group_id"], slot=target["slot"], family=fam,

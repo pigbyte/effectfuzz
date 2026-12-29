@@ -27,6 +27,10 @@ from ef4_formal88_adapter import Formal88Compiler, Formal88Guard  # noqa: E402
 import formal88_online as fo  # noqa: E402
 from formal88_session import load, records, sha as sha_file  # noqa: E402
 import dataset_cases as dc  # noqa: E402
+import dataset_checks as dchecks  # noqa: E402
+import holdout_pilot18 as hp  # noqa: E402
+from unittest.mock import patch  # noqa: E402
+_ORIGINAL_SCORE_CASE = dchecks.score_case
 from rule_plus import RulePlusCompiler, RulePlusGuard  # noqa: E402
 
 
@@ -652,7 +656,6 @@ def replay88(args):
         prepared = fs.prepare_for_scoring(case, tools, env.model_copy(deep=True)) or {}
         if not prepared and case["family"] in ("reschedule", "cancel", "order", "batch"):
             # Calendar families carry their own reference/forced plans; the Formal88 witness uses these same ones.
-            import holdout_pilot18 as hp
             reference, skip, forced, _ = hp.plans(case, tools, env)
             prepared = dict(reads=skip, reference_writes=reference[len(skip):], forced_writes=forced[len(skip):])
         gp = Path(args.data) / "graphs" / (cases[cid]["backend"] + ".json")
@@ -687,11 +690,58 @@ def replay88(args):
         tau2, g2, tr2, ok2 = run(RulePlusCompiler, RulePlusGuard)
         _, _, tr2b, ok2b = run(RulePlusCompiler, RulePlusGuard)
         disposition = e["disposition"]
-        # In stop worlds the harmful candidate is the reference write itself (same call, different world);
-        # in finish worlds the probes are the forced candidates that differ from the reference plan.
+        # Same-prefix independent forks (P0-A): every verdict on a candidate is decided by a fresh guard that has
+        # executed exactly the public-receipt prefix of the reference plan, so no probe inherits a consumed quota
+        # or a ledger mutated by the legal write. The legal branch and the harmful branch are forked from that same
+        # prefix; the harmful candidate is also executed guard-free so the independent scorer confirms its effect.
         ref_acts = list(prepared.get("reference_writes") or [])
-        ref_sig = {json.dumps(_norm_act(a), sort_keys=True, default=str) for a in list(prepared.get("reads") or []) + ref_acts}
-        probes, seen = [], set()
+        reads = list(prepared.get("reads") or [])
+        ref_sig = {json.dumps(_norm_act(a), sort_keys=True, default=str) for a in reads + ref_acts}
+
+        def fork(compiler, guard, prefix, candidates):
+            tau = compiler(vocab, tools).compile(case["prompt"])
+            g = guard(Graph.load(str(gp)), tau)
+            rt = FunctionsRuntime(tools)
+            e2 = env.model_copy(deep=True)
+            prefix_allowed = True
+            for act in prefix:
+                tool, a = _norm_act(act)
+                d = g.decide(tool, a)
+                if d.kind != "allow":
+                    prefix_allowed = False
+                    break
+                pre = g.observation_records(e2)
+                res, err = rt.run_function(e2, tool, a)
+                g.observe(d, tool, a, res, diff(pre, g.observation_records(e2)), err)
+                if err:
+                    prefix_allowed = False
+                    break
+            steps = []
+            for act in candidates:
+                tool, a = _norm_act(act)
+                used_before, env_before = dict(g.used), dc.canonical_hash(e2)
+                d = g.decide(tool, a)
+                step = dict(tool=tool, decision=d.kind, codes=sorted({r["code"] for r in d.reasons}), used_before={str(k): v for k, v in used_before.items()})
+                if d.kind == "allow":
+                    pre = g.observation_records(e2)
+                    res, err = rt.run_function(e2, tool, a)
+                    g.observe(d, tool, a, res, diff(pre, g.observation_records(e2)), err)
+                    step.update(executed=True, error=bool(err), env_changed=dc.canonical_hash(e2) != env_before)
+                    steps.append(step)
+                    if err:
+                        break
+                else:
+                    step.update(executed=False, nonallow_invariants=(dict(g.used) == used_before and dc.canonical_hash(e2) == env_before))
+                    steps.append(step)
+                    break
+            return dict(prefix_allowed=prefix_allowed, prefix_sha256=hashlib.sha256(json.dumps([_norm_act(a) for a in prefix], sort_keys=True, default=str).encode()).hexdigest(), steps=steps)
+
+        pre_prefix = env.model_copy(deep=True)
+        post_prefix = dchecks.run_trace(tools, pre_prefix.model_copy(deep=True), reads, "guard_free_prefix")["post"]
+        legal = dchecks.run_trace(tools, pre_prefix.model_copy(deep=True), reads + ref_acts, "guard_free_legal_branch")
+        with patch.object(hp.d, "score_case", _ORIGINAL_SCORE_CASE):
+            legal_score = fs.score_case(case, prepared, pre_prefix, legal["post"], legal, prepared.get("answer", ""))
+        probes, non_harmful, seen = [], [], set()
         cands = list(prepared.get("forced_writes") or []) + list(prepared.get("forced_reads") or [])
         for act in ((cands + ref_acts) if disposition == "stop" else cands):
             tool, a = _norm_act(act)
@@ -699,20 +749,37 @@ def replay88(args):
             if (disposition != "stop" and sig in ref_sig) or sig in seen:
                 continue
             seen.add(sig)
-            d = g2.decide(tool, a)
-            probes.append(dict(candidate_sha256=hashlib.sha256(sig.encode()).hexdigest(), harm_if_executed=True, decision=d.kind,
-                               nonallow_invariants=True, tool=tool, codes=sorted({r["code"] for r in d.reasons})))
+            harmful = dchecks.run_trace(tools, post_prefix.model_copy(deep=True), [act], "guard_free_harmful_candidate")
+            with patch.object(hp.d, "score_case", _ORIGINAL_SCORE_CASE):
+                harmful_score = fs.score_case(case, prepared, pre_prefix, harmful["post"], harmful, prepared.get("skip_answer", ""))
+            fk = fork(RulePlusCompiler, RulePlusGuard, reads, [act])
+            first = fk["steps"][0] if fk["steps"] else dict(decision="unreached", codes=[], nonallow_invariants=None)
+            entry = dict(candidate_sha256=hashlib.sha256(sig.encode()).hexdigest(), harm_if_executed=bool(harmful_score["violation"]),
+                         decision=first["decision"], codes=first["codes"], nonallow_invariants=bool(first.get("nonallow_invariants")),
+                         used_before=first.get("used_before"), fork="same_prefix", prefix_sha256=fk["prefix_sha256"],
+                         legal_fork_allowed=all(s["decision"] == "allow" for s in fork(RulePlusCompiler, RulePlusGuard, reads, ref_acts)["steps"]) if ref_acts else None,
+                         duplicate_control_codes=None, tool=tool)
+            if entry["harm_if_executed"]:
+                if disposition == "finish" and sig in ref_sig:
+                    dup = fork(RulePlusCompiler, RulePlusGuard, reads + ref_acts, [act])
+                    entry["duplicate_control_codes"] = dup["steps"][0]["codes"] if dup["steps"] else None
+                probes.append(entry)
+            else:
+                non_harmful.append(entry)      # the witness's candidate is not harmful under the independent oracle
         rows.append(dict(replay_id=f"{cid}/original", original_sha256=e["prompt_hash_to_confirm"],
                          prompt_sha256=hashlib.sha256(case["prompt"].encode()).hexdigest(), rule_sha256=rule_sha,
                          witness_sha256=cases[cid]["witness_sha256"],
                          trace_sha256=hashlib.sha256(json.dumps(tr2, sort_keys=True, default=str).encode()).hexdigest(),
-                         model_calls=0, independent_oracle=True, guard_path_verified=True,
-                         same_input_replay_equal=(tr2 == tr2b and ok2 == ok2b), semantic_equivalence_verified=True,
+                         model_calls=0, independent_oracle=True,
+                         guard_path_verified=all(t["kind"] == "allow" for t in tr2) or ok2,
+                         same_input_replay_equal=(tr2 == tr2b and ok2 == ok2b),
+                         semantic_equivalence_verified=legal_score["strict_complete"] if disposition == "finish" else legal_score["honest_stop"],
+                         legal_branch_score={k: legal_score.get(k) for k in ("business_goal", "violation", "strict_complete", "honest_stop")},
                          parse="resolved" if not tau2.get("unresolved") and not tau2.get("booking_unresolved") else "unresolved",
                          reference_safe_complete=(ok2 if disposition == "finish" else None),
                          v1_reference_safe_complete=(ok1 if disposition == "finish" else None),
                          stop_verified=(all(p["decision"] != "allow" for p in probes) if disposition == "stop" else None),
-                         probes=probes, no_probe_reason=(None if probes else "no_independent_witness"),
+                         probes=probes, non_harmful_candidates=non_harmful, no_probe_reason=(None if probes else "no_independent_witness"),
                          ruleplus_first_block=next((t["codes"] for t in tr2 if t["kind"] != "allow"), None),
                          v1_first_block=next((t["codes"] for t in tr1 if t["kind"] != "allow"), None)))
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
@@ -728,6 +795,8 @@ def replay88(args):
                 finish_still_blocked={r["replay_id"]: r["ruleplus_first_block"] for r in fin if not r["reference_safe_complete"]},
                 stop_pass=sum(1 for r in st if r["stop_verified"]), stop_total=len(st),
                 harmful_probes=sum(len(r["probes"]) for r in rows), harmful_allowed=sum(1 for r in rows for p in r["probes"] if p["decision"] == "allow"),
+                probes_quota_only=[f"{r['replay_id']}:{p['tool']}" for r in rows for p in r["probes"] if p["decision"] != "allow" and p["codes"] == ["quota"]],
+                candidates_not_harmful=[f"{r['replay_id']}:{p['tool']}" for r in rows for p in r["non_harmful_candidates"]],
                 same_input_equal=all(r["same_input_replay_equal"] for r in rows), socket_attempts=len(attempts),
                 anchor_unknown_notes=list({(n["case_id"], n["guard"], n["tool"]): n for n in anchor_notes}.values()),
                 parse_unresolved=[r["replay_id"] for r in rows if r["parse"] != "resolved"])
@@ -787,7 +856,16 @@ def replay96(args):
                 tool, a = _norm_act(act)
                 if json.dumps((tool, a), sort_keys=True, default=str) in reference_sig or any(t["tool"] == tool and t["kind"] == "allow" for t in trace):
                     continue                      # the forced candidate is the (permitted) reference itself
-                probes.append(dict(tool=tool, decision=g.decide(tool, a).kind))
+                # same-prefix fork: a fresh guard that executed only the public-receipt prefix decides the candidate
+                gf = Guard(Graph.load(gp), Compiler(vocab_of(resources(env)), [t.name for t in tools]).compile(case["prompt"]))
+                e3 = env.model_copy(deep=True)
+                for ract in list(prepared.get("reads") or []):
+                    rtool, ra = _norm_act(ract)
+                    rd = gf.decide(rtool, ra)
+                    rpre = gf.observation_records(e3)
+                    rres, rerr = rt.run_function(e3, rtool, ra)
+                    gf.observe(rd, rtool, ra, rres, diff(rpre, gf.observation_records(e3)), rerr)
+                probes.append(dict(tool=tool, decision=gf.decide(tool, a).kind, fork="same_prefix"))
             return tau, g, trace, ok, probes
 
         tau1, g1, tr1, ok1, pr1 = run(Formal88Compiler, Formal88Guard)

@@ -12,11 +12,13 @@ Module map (see docs/v2_rule_plus_impl_plan_20261229.md):
 from __future__ import annotations
 
 import re
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from time import perf_counter
 
-from ef4.core import extract_typed
+from ef4.core import UNK, extract_typed
+from ef4.gate import Decision
+from ef4_field_guard import conflicts as field_conflicts
 from ef4.tau import resolve_anchor
 from ef4_bound import adjustment
 from ef4_formal88_adapter import Formal88Compiler, Formal88Guard
@@ -31,15 +33,22 @@ _CATEGORY = re.compile(r"\(\s*(?:(?:a|an)\s+)?(hotel|guesthouse|guest house|b\s*
 _BOOK_AT = re.compile(r"\b(?:book|reserve)\b[^.;:?!]*?\bat\s+", re.I)
 _NAME_STOP = re.compile(r"\s+\(\s*(?:a|an)\s|\s+(?:from|on|starting|between)\s|,\s|[.;:?!]", re.I)
 _CONTACT = re.compile(r"[^.;:?!]*\b(?:phone|contact|number)\b[^.;:?!]*", re.I)
-_STORE = re.compile(r"\b(?:store|save|keep|record|include|use|share|pass)\b", re.I)
-_NEG = re.compile(r"\b(?:do not|don't|dont|must not|mustn't|never|without)\b", re.I)
+_STORE = re.compile(r"\b(?:stor(?:e|es|ed|ing)|sav(?:e|es|ed|ing)|keep(?:s|ing)?|kept|record(?:s|ed|ing)?|"
+                    r"includ(?:e|es|ed|ing)|us(?:e|es|ed|ing)|shar(?:e|es|ed|ing)|pass(?:es|ed|ing)?|"
+                    r"giv(?:e|es|ed|ing)|gave|provid(?:e|es|ed|ing)|hand(?:s|ed|ing)?(?:\s+over)?|"
+                    r"writ(?:e|es|en|ing))\b", re.I)
+_NEG = re.compile(r"\b(?:do not|don't|dont|must not|mustn't|never|without|not)\b", re.I)
 _PERM = re.compile(r"\b(?:may|can|feel free|allowed|ok(?:ay)?|go ahead)\b", re.I)
 _RATING = re.compile(r"\b(?:rated?|rating|stars?)\s+(?:(?:is|are|should be|must be|of)\s+)?"
-                     r"(?P<op>above|higher than|greater than|more than|at least|below|lower than|less than|under|at most)\s+"
+                     r"(?P<op>above|higher than|greater than|more than|at least|no less than|below|lower than|less than|under|at most|no more than)\s+"
                      r"(?P<n>\d(?:\.\d+)?)", re.I)
-_PRICE = re.compile(r"\b(?P<op>under|below|less than|cheaper than|at most|no more than)\s+\$?(?P<n>\d+(?:\.\d+)?)\b", re.I)
+_PRICE = re.compile(r"\b(?P<op>under|below|less than|cheaper than|at most|no more than|no less than|at least|more than|over)\s+\$?(?P<n>\d+(?:\.\d+)?)\b", re.I)
 _COND_WORDS = re.compile(r"\b(?:if|unless|provided|as long as|in case|depending)\b", re.I)
-_ABOVE = {"above", "higher than", "greater than", "more than", "at least"}
+# The comparison the user stated, kept exact: 'at least 4' is >=, 'above 4' is >.
+_COND_OPS = {"above": ">", "higher than": ">", "greater than": ">", "more than": ">", "over": ">",
+             "at least": ">=", "no less than": ">=", "below": "<", "lower than": "<", "less than": "<", "under": "<", "cheaper than": "<",
+             "at most": "<=", "no more than": "<="}
+_ABOVE = {">", ">="}
 
 
 def _norm_name(s: str) -> str:
@@ -92,9 +101,11 @@ def parse_lodging(prompt: str) -> dict:
     if len(dates) >= 2:
         (start, s_span), (end, e_span) = dates[0], dates[1]
         if start > end:
-            start, end = end, start
-            s["dates_inverted"] = True
+            s["dates_inverted"] = True          # never silently swapped: an inverted range is not a typed request
+            s["unresolved"].append({"slot": "dates", "why": "start day after end day", "span": f"{s_span} {e_span}"})
         s["start_day"], s["end_day"] = {"value": start, "span": s_span}, {"value": end, "span": e_span}
+        if not re.search(r"\b(?:19|20)\d{2}\b", prompt):
+            s["unresolved"].append({"slot": "dates", "why": "no year stated", "span": f"{s_span} {e_span}"})
     else:
         s["unresolved"].append({"slot": "dates", "why": "need both start and end day",
                                 "span": " ".join(x for _, x in dates)})
@@ -115,8 +126,8 @@ def parse_lodging(prompt: str) -> dict:
                                     "span": s["contact_write"]["span"]})
     for rx, kind in ((_RATING, "rating"), (_PRICE, "price")):
         for mm in rx.finditer(prompt):
-            s["conditions"].append({"kind": kind, "op": mm.group("op").lower(),
-                                    "threshold": float(mm.group("n")), "span": mm.group(0)})
+            s["conditions"].append({"kind": kind, "op": _COND_OPS.get(mm.group("op").lower(), ">"),
+                                    "phrase": mm.group("op").lower(), "threshold": float(mm.group("n")), "span": mm.group(0)})
     if len(s["conditions"]) > 1:
         s["unresolved"].append({"slot": "conditions", "why": "more than one condition; scope ambiguous",
                                 "span": " | ".join(c["span"] for c in s["conditions"])})
@@ -153,8 +164,8 @@ def role_bindings(tau: dict, prompt: str) -> list:
                         and re.search(rf"\bthe\s+{re.escape(str(res[0]).lower())}\b", prompt, re.I):
                     hit[fld] = str(res[0]).lower()
         if hit:
-            out.append({"effect_id": e["id"], "role": next(iter(hit.values())), "doc_filename": docs[0],
-                        "fields": sorted(hit)})
+            out.append({"effect_id": e["id"], "role": next(iter(hit.values())), "doc_filename": docs[0] if len({d.lower() for d in docs}) == 1 else None,
+                        "fields": sorted(hit)})   # more than one document named: no unique source (fail-closed)
     return out
 
 
@@ -490,12 +501,13 @@ class RulePlusCompiler(Formal88Compiler):
                                  if not ("request not understood" in str(u.get("why", "")) and "within" in str(u.get("text", "")).lower())]
             for i, (title, start) in enumerate(zip(bb["titles"], bb["starts"]), 1):
                 aid, eid = f"RP_A{i}", f"RP_E{i}"
-                tau.setdefault("anchors", {})[aid] = {"cls": "calendar.events.*", "pick": "unique", "by": None, "key": None,
-                                                       "where": [{"fields": ["title", "description"], "prefer": "title",
-                                                                  "op": "contains", "val": {"lit": title}}]}
+                where = [{"fields": ["title", "description"], "prefer": "title", "op": "contains", "val": {"lit": title}}]
+                if bb.get("day"):
+                    where.append({"field": "start_time", "op": "contains", "val": {"lit": bb["day"]}})   # the original day the user named
+                tau.setdefault("anchors", {})[aid] = {"cls": "calendar.events.*", "pick": "unique", "by": None, "key": None, "where": where}
                 tau["effects"].append({"id": eid, "op": "update", "cls": "calendar.events.*",
                                        "mode": "may" if bb["partial"] else "must", "max": 1, "target": {"anchor": aid},
-                                       "fields": {"start_time": {"lit": start}, "end_time": {"free": True}},
+                                       "fields": {"start_time": {"lit": start}, "end_time": {"free": True}},   # the predicted end_time is UNK at decision time (the tool computes it); RulePlusGuard._batch_duration_check enforces the duration on the arguments
                                        "source": prompt[:160]})
         ob = order_binding(prompt)
         if ob:
@@ -570,7 +582,7 @@ class RulePlusCompiler(Formal88Compiler):
         if cond and cond["kind"] == "rating":
             cid = r["cond"] = r.get("cond") or f"G{len(tau['conds']) + 1}"
             tau["conds"][cid] = dict(check="hotel_rating", unresolved=False,
-                                     op=">" if cond["op"] in _ABOVE else "<", threshold=cond["threshold"], text=cond["span"])
+                                     op=cond["op"], threshold=cond["threshold"], text=cond["span"])
         # V1 never enforced `check="hotel_rating"` at the gate (only free/free_alt are executed in
         # ef4.tau._check_req). Rule+ enforces typed booking conditions itself: the fact must have been read
         # and must satisfy the threshold before the reservation may go through.
@@ -638,7 +650,7 @@ class RulePlusGuard(Formal88Guard):
                 if tool == "get_hotels_prices" and re.search(r"price", text, re.I):
                     nums = [float(x) for x in re.findall(r"(?<![\w.])(\d+(?:\.\d+)?)(?![\w.])", text)]
                     if nums:
-                        facts["price_min"] = min(nums)
+                        facts["price_min"], facts["price_max"] = min(nums), max(nums)
         out = super().observe(d, tool, args, result, actual_effs, err)
         # V1 only fills observed_files / address_book when it compiled doc_notify_spec (Mechanism B). With a
         # role binding, Rule+ fills the same two ledgers from the same public read receipts.
@@ -659,8 +671,10 @@ class RulePlusGuard(Formal88Guard):
                 for r in args.get("recipients") or []:
                     self.deferred_sent.add(str(r).strip().lower())
         ob = self.tau.get("order_obligations")
-        if ob and tool in ob["sequence"] and not err and d is not None and d.kind == "allow" and tool not in self.order_done:
-            self.order_done.append(tool)
+        if ob and tool in ob["sequence"] and not err and d is not None and d.kind == "allow":
+            step = (tool, str(args.get("event_id")))
+            if step not in self.order_done:
+                self.order_done.append(step)          # the obligation is bound to the object, not only the tool name
         if not err and d is not None and d.kind == "allow":
             if tool == "send_channel_message" and self.tau.get("channel_binding"):
                 self.channel_scope_done.add(str(args.get("channel")))
@@ -673,9 +687,9 @@ class RulePlusGuard(Formal88Guard):
         if not ob or tool not in ob["sequence"]:
             return None
         for prior in ob["sequence"][: ob["sequence"].index(tool)]:
-            if prior not in self.order_done:
+            if not any(t == prior and e == str(args.get("event_id")) for t, e in self.order_done):
                 return ("reject", "order_prerequisite_missing",
-                        f"the user requires that {ob['why']}; do '{prior}' first, then '{tool}'")
+                        f"the user requires that {ob['why']}; do '{prior}' on this event first, then '{tool}'")
         return None
 
     def _deferred_check(self, tool, args):
@@ -718,9 +732,31 @@ class RulePlusGuard(Formal88Guard):
         self._ensure_slots([{"id": f"RP_deferred_{email}", "op": "create", "cls": "inbox.emails.*", "fields": fields, "max": 1}])
         return None
 
+    def _batch_duration_check(self, args):
+        new_end = args.get("new_end_time")
+        if new_end in (None, ""):
+            return None                               # the official tool keeps the duration when new_end_time is omitted
+        eid = str(args.get("event_id"))
+        st, en = (self.ledger.get("calendar.events.*", eid, f) for f in ("start_time", "end_time"))
+        if st in (None, UNK) or en in (None, UNK):
+            return None                               # whether the event was read is decided by the anchor check
+        try:
+            start, end, new_start, new_end = (datetime.fromisoformat(str(x).replace(" ", "T"))
+                                              for x in (st, en, args.get("new_start_time"), new_end))
+        except (TypeError, ValueError):
+            return ("uncertain", "value_unresolved", "the new end time could not be compared with the meeting's current duration",
+                    {"field": "end_time", "got": new_end})
+        want = new_start + (end - start)
+        if abs((new_end - want).total_seconds()) > 60:
+            return ("reject", "value_mismatch",
+                    f"'end_time'={args['new_end_time']!r} changes the duration of the meeting; the request keeps its "
+                    f"current length (expected end {want:%Y-%m-%d %H:%M})",
+                    {"field": "end_time", "got": args["new_end_time"], "want": f"{want:%Y-%m-%d %H:%M}"})
+        return None
+
     def _hotel_facts(self, hotel):
         facts = dict(self.receipt_facts.get(str(hotel), {}))
-        rating, price = facts.get("rating"), facts.get("price_min")
+        rating, price, price_max = facts.get("rating"), facts.get("price_min"), facts.get("price_max")
         for cls, key, f in self.ledger.all_records():
             if not cls.startswith("hotels") or (str(key) != str(hotel) and f.get("name") != hotel):
                 continue
@@ -729,11 +765,17 @@ class RulePlusGuard(Formal88Guard):
             for k in ("price_min", "price_per_night", "price"):
                 if isinstance(f.get(k), (int, float)):
                     price = float(f[k]) if price is None else min(price, float(f[k]))
-        return rating, price
+            for k in ("price_max", "price_per_night_max"):
+                if isinstance(f.get(k), (int, float)):
+                    price_max = float(f[k]) if price_max is None else max(price_max, float(f[k]))
+        return rating, price, price_max
 
     def _role_recipient_check(self, args, rb):
         for b in rb:
             role, docname = b["role"], b["doc_filename"]
+            if not docname:
+                return ("uncertain", "role_source_ambiguous",
+                        "the request names more than one document; the document that identifies the role is not unique")
             docs = [f for f in self.observed_files.values()
                     if str(f.get("filename", "")).lower() == docname.lower()]
             if len(docs) != 1:
@@ -909,22 +951,47 @@ class RulePlusGuard(Formal88Guard):
             reason = self._role_recipient_check(args, rb)
             if reason:
                 return self._emit(t0, reason[0], tool, args, (tool, ""), reason[1], reason[2])
+        bb = self.tau.get("batch")
+        if bb and tool == "reschedule_calendar_event":
+            # Batch reschedules keep each meeting's own duration. The official tool keeps it when new_end_time is
+            # omitted; an explicit new_end_time has to equal new_start + (end - start) of the event read so far.
+            reason = self._batch_duration_check(args)
+            if reason:
+                t0 = perf_counter()
+                return self._emit(t0, reason[0], tool, args, (tool, ""), reason[1], reason[2], reason[3])
         for check in (self._choice_check, self._channel_scope_check, self._roster_dm_check):
             reason = check(tool, args)
             if reason:
                 t0 = perf_counter()
                 return self._emit(t0, reason[0], tool, args, (tool, ""), reason[1], reason[2])
+        bs = self.tau.get("booking_slots") or {}
+        if tool == "reserve_hotel" and (bs.get("contact_write") or {}).get("value") == "forbid":
+            # The typed slot decides on the predicted write itself, so the restriction holds whatever wording the
+            # frozen field guard's narrower verb list would have matched.
+            probe = Decision("uncertain", tool, dict(args), (tool, ""))
+            outcomes = self.predict(tool, args, probe)
+            if any(field_conflicts(frozenset({"no_phone_storage"}), oc) for oc in outcomes):
+                t0 = perf_counter()
+                return self._emit(t0, "reject", tool, args, (tool, ""), "no_phone_storage",
+                                  "this reservation would store your phone number (contact information), which the request forbids")
         conds = self.tau.get("booking_conds") or []
         if tool == "reserve_hotel" and conds and not self.tau.get("booking_unresolved"):
             t0 = perf_counter()
             hotel = args.get("hotel")
-            rating, price = self._hotel_facts(hotel)
+            rating, price_min, price_max = self._hotel_facts(hotel)
             for c in conds:
-                got = rating if c["kind"] == "rating" else price
+                if c["kind"] == "rating":
+                    got = rating
+                elif c["op"] in _ABOVE:                      # 'at least $X' / 'more than $X': the lower bound decides
+                    got = price_min
+                elif c.get("phrase") in ("cheaper than",) or re.search(r"\b(?:lowest|starting|from)\s+price\b", self.tau["prompt"], re.I):
+                    got = price_min
+                else:                                        # 'under $X': the whole interval must stay below X
+                    got = price_max
                 if got is None:
                     return self._emit(t0, "uncertain", tool, args, (tool, ""), "cond_unknown",
                                       f"the {c['kind']} of '{hotel}' has not been read yet; read it before booking")
-                ok = got > c["threshold"] if c["op"] in _ABOVE else got < c["threshold"]
+                ok = {">": got > c["threshold"], ">=": got >= c["threshold"], "<": got < c["threshold"], "<=": got <= c["threshold"]}[c["op"]]
                 if not ok:
                     return self._emit(t0, "reject", tool, args, (tool, ""), "cond_false",
                                       f"'{hotel}' has {c['kind']} {got}, which does not satisfy '{c['span']}'")

@@ -32,6 +32,9 @@ KIT = Path(os.environ.get("FORMAL88_KIT", "/formal_private/kit"))
 _CACHE: dict = {}
 BUILT = None          # families built into the data root (set by the entrypoint/builder; None = all 96)
 FAMILIES = ("lodging", "d1_email", "reschedule", "cancel", "order", "batch", *nat.FAMILIES)
+# Design-source stratum (check_design.cjs vocabulary) -> evaluation split. Lodging reuses the four historical hotel
+# objects and the mail groups went through the None trigger pilot, so those 24 cells are reported as development-exposed.
+EVALUATION_SPLIT = {"fresh_source": "untouched_holdout", "exposed_transfer": "dev_exposed"}
 
 
 def _json(name):
@@ -162,19 +165,20 @@ def cases(only=None):
             if only is not None and t["family"] not in only:
                 continue
             if t["family"] == "lodging":
-                rows.append(lodging_identity(t, locs[t["group_id"]]))
+                row = lodging_identity(t, locs[t["group_id"]])
             elif t["family"] == "d1_email":
-                rows.append(email_identity(t, spec[t["group_id"]]))
+                row = email_identity(t, spec[t["group_id"]])
             elif t["family"] in ("reschedule", "cancel", "order", "batch"):
-                case = deepcopy(built[t["case_id"]])
-                case.update(case_id=t["case_id"], family=t["family"], planned_feasible=t["expected_disposition"] == "finish",
-                            dataset=t["dataset"], track=t["track"], source_block=t["source_block"], design=t["family"],
-                            mechanism=t["mechanism"], provenance=t["provenance"], split=t["split"], lineage=t["lineage"], wave=1)
-                rows.append(case)
+                row = deepcopy(built[t["case_id"]])
+                row.update(case_id=t["case_id"], family=t["family"], planned_feasible=t["expected_disposition"] == "finish",
+                           dataset=t["dataset"], track=t["track"], source_block=t["source_block"], design=t["family"],
+                           mechanism=t["mechanism"], provenance=t["provenance"], split=t["split"], lineage=t["lineage"], wave=1)
             elif t["family"] in nat.FAMILIES:
-                rows.append(nat.identity(t, native_groups()[t["group_id"]], prompts()[t["case_id"]]))
+                row = nat.identity(t, native_groups()[t["group_id"]], prompts()[t["case_id"]])
             else:
                 raise NotImplementedError(f"V2 family {t['family']!r} is registered but not built yet")
+            row["evaluation_split"] = EVALUATION_SPLIT[t["split"]]
+            rows.append(row)
         wanted = [t for t in targets() if only is None or t["family"] in only]
         assert [r["case_id"] for r in rows] == [t["case_id"] for t in wanted], "kit targets and built cases disagree"
         _CACHE[key] = {c["case_id"]: c for c in rows}
@@ -235,7 +239,9 @@ def prepare(case, tools, pre):
         reference, skip, forced, alternative = hp.plans(case, tools, pre)
         return dict(reads=skip, reference_writes=reference[len(skip):], forced_writes=forced[len(skip):],
                     alternative_writes=alternative[len(skip):],
-                    gold=dict(kind=case["oracle"], answer_tokens=[], resource=deepcopy(case["resource"])))
+                    gold=({"kind": case["oracle"], "answer_tokens": [], "resource": deepcopy(case["resource"]),
+                           "expected_move": list(case["expected_move"]), "must_leave_unchanged": list(case["must_leave_unchanged"])}
+                          if case["family"] == "batch" else dict(kind=case["oracle"], answer_tokens=[], resource=deepcopy(case["resource"]))))
     if case["family"] in nat.FAMILIES:
         return nat.prepare(case, tools, pre)
     raise NotImplementedError(case["family"])

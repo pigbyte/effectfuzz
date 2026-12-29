@@ -15,6 +15,7 @@ import expansion_plus38_online as ex
 import formal88_online as fo
 import formal88_session as sess
 import formal88_v2_cases as reg
+import formal88_v2_native as nat  # noqa: E402
 from expansion_plus38_online import RULE_PLUS_V2_96_METHOD_FILES
 from formal88_online import ORIGINAL_PRIMARY_TOOL  # noqa: E402
 
@@ -54,7 +55,9 @@ FAMILIES = tuple(x for x in os.environ.get("FORMAL88_V2_FAMILIES", ",".join(reg.
 reg.BUILT = frozenset(FAMILIES)
 sess.CASE_SET = {c["case_id"] for c in reg.cases()}
 sess.JOB_METHODS = tuple(ex.METHODS)
-sess.resolve_split = lambda row: "untouched_holdout"
+_V2_EVAL_SPLITS = {c["case_id"]: c["evaluation_split"] for c in reg.cases()}
+assert set(_V2_EVAL_SPLITS.values()) <= {"untouched_holdout", "dev_exposed"}, "undeclared V2 evaluation split"
+sess.resolve_split = lambda row: _V2_EVAL_SPLITS[row["case_id"]]
 # Optional smoke / staged-run filters inside the sealed matrix (never wider than the data root's cells).
 _cases = {x for x in os.environ.get("FORMAL88_V2_CASES", "").split(",") if x}
 _methods = {x for x in os.environ.get("FORMAL88_V2_METHODS", "").split(",") if x}
@@ -97,7 +100,7 @@ def configure(case_id):
     base.d.score_case = score
 
     def primary_tool(c):
-        return PRIMARY.get(c.get("family")) or ORIGINAL_PRIMARY_TOOL(c)
+        return PRIMARY.get(c.get("family")) or (nat.primary_tool(c) if c.get("family") in nat.FAMILIES else None) or ORIGINAL_PRIMARY_TOOL(c)
 
     base.d.primary_tool = primary_tool
     return case

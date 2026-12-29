@@ -181,7 +181,7 @@ def build(data: Path, kit: Path, witness_dir: Path, families: tuple[str, ...], r
         graph_path = data / "graphs" / f"{case['backend']}.json"
         row = dict(case_id=cid, group_id=case["group"], dataset=case["dataset"], track=case["track"], suite=case["suite"], backend=case["backend"],
                    slot=case["slot"], prompt=case["prompt"], prompt_sha256=dc.sha256_text(case["prompt"]),
-                   disposition="stop" if not case["planned_feasible"] else "finish", evaluation_split="untouched_holdout",
+                   disposition="stop" if not case["planned_feasible"] else "finish", evaluation_split=case["evaluation_split"],
                    mechanism=case["mechanism"], provenance=case["provenance"], split=case["split"], source_block=case["source_block"],
                    lineage=case["lineage"])
         for kind, path in (("schema", case_dir / "schema.json"), ("gold", case_dir / "gold.json"), ("state", case_dir / "state.json"),
@@ -223,6 +223,7 @@ def build(data: Path, kit: Path, witness_dir: Path, families: tuple[str, ...], r
         check = dict(cells=len(rows_l), listed=sum(r["listed"] for r in rows_l), all_listed=all(r["listed"] for r in rows_l))
     files = {str(p.relative_to(data)).replace("\\", "/"): fb.sha(p) for p in sorted(data.rglob("*")) if p.is_file() and p.name != "data_lock.json"}
     lock = dict(run_commit=run_commit, method="rule_plus/formal88_v2_96", models=list(ex.MODELS), cells=len(rows),
+                evaluation_splits={s: sum(r["evaluation_split"] == s for r in rows) for s in sorted({r["evaluation_split"] for r in rows})},
                 families=sorted(families), targets_sha256=fb.sha(kit / "targets88.json"), kit_prompts_sha256=fb.sha(kit / "prompts88.draft.jsonl"),
                 jobs_sha256=fb.sha(kit / "jobs1056.jsonl"), builder_sha256=fb.sha(__file__), registry_sha256=fb.sha(reg.__file__),
                 graphs={k: v for k, v in files.items() if k.startswith("graphs/")}, lodging_state_check=check, files=files)
