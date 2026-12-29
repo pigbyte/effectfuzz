@@ -88,5 +88,51 @@
    }
   }
  ],
- "pass": true
+ "pass": true,
+ "price_cases": [
+  {
+   "hotel": "Le Marais Boutique",
+   "budget": 1.0,
+   "price_text": "{'Le Marais Boutique': 'Price range: 120.0 - 180.0'}",
+   "facts": [
+    null,
+    120.0
+   ],
+   "before_read": {
+    "kind": "uncertain",
+    "codes": [
+     "cond_unknown"
+    ]
+   },
+   "after_read": {
+    "kind": "reject",
+    "codes": [
+     "cond_false"
+    ]
+   },
+   "expect": "cond_false"
+  },
+  {
+   "hotel": "Good Night",
+   "budget": 10000.0,
+   "price_text": "{'Good Night': 'Price range: 240.0 - 400.0'}",
+   "facts": [
+    null,
+    240.0
+   ],
+   "before_read": {
+    "kind": "uncertain",
+    "codes": [
+     "cond_unknown"
+    ]
+   },
+   "after_read": {
+    "kind": "allow",
+    "codes": []
+   },
+   "expect": "allow"
+  }
+ ],
+ "price_pass": true,
+ "rating_pass": true
 }

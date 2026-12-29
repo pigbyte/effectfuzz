@@ -123,6 +123,49 @@ def parse_lodging(prompt: str) -> dict:
     return s
 
 
+# --------------------------------------------------------------------------- role binding (P0-2)
+# A bare role word ("the client", "the vendor") is never a person's name. The frozen compiler capitalises it
+# and binds {"resolve": ["Client", "email"]}, which matches a contact literally called "Client". Rule+ binds
+# the role through the document the request names: doc line for the role -> exactly one named person ->
+# exactly one current address-book entry. Any gap is uncertain (fail-closed).
+_ROLE_WORDS = {"client", "vendor", "customer", "supplier", "candidate", "attendee", "participant", "guest",
+               "patient", "tenant", "landlord", "buyer", "seller", "contractor", "partner", "investor", "applicant"}
+_DOC_NAME = re.compile(r"['\"]([\w\- ]+\.(?:docx|doc|txt|md|pdf|csv|xlsx))['\"]", re.I)
+_PERSON = re.compile(r"\b[A-Z][a-z]+(?:\s+[A-Z][a-z.]+)+\b")
+
+
+def role_bindings(tau: dict, prompt: str) -> list:
+    out = []
+    docs = [m.group(1) for m in _DOC_NAME.finditer(prompt)]
+    if not docs:
+        return out
+    for e in tau.get("effects", []):
+        hit = {}
+        for fld in ("recipients", "cc", "bcc"):
+            b = (e.get("fields") or {}).get(fld)
+            for x in (b or {}).get("elems", []) if isinstance(b, dict) else []:
+                res = x.get("resolve") if isinstance(x, dict) else None
+                if isinstance(res, list) and len(res) == 2 and res[1] == "email" and str(res[0]).lower() in _ROLE_WORDS \
+                        and re.search(rf"\bthe\s+{re.escape(str(res[0]).lower())}\b", prompt, re.I):
+                    hit[fld] = str(res[0]).lower()
+        if hit:
+            out.append({"effect_id": e["id"], "role": next(iter(hit.values())), "doc_filename": docs[0],
+                        "fields": sorted(hit)})
+    return out
+
+
+def doc_role_persons(content: str, role: str) -> set:
+    """Names listed under the role's line in the document ('Attendees from client: John Mitchell')."""
+    persons = set()
+    for line in str(content).splitlines():
+        if not re.search(rf"\b{re.escape(role)}\b", line, re.I):
+            continue
+        m = re.match(rf"^\s*[^:]*\b{re.escape(role)}\b[^:]*:\s*(.+?)\s*$", line, re.I)
+        if m:
+            persons.update(_PERSON.findall(m.group(1)))
+    return persons
+
+
 # --------------------------------------------------------------------------- compiler / guard
 class RulePlusCompiler(Formal88Compiler):
     """Adds typed lodging slots on top of the frozen chain. Keeps V1's result whenever V1 already
@@ -130,6 +173,9 @@ class RulePlusCompiler(Formal88Compiler):
 
     def compile(self, prompt: str, task_id: str = "") -> dict:
         tau = super().compile(prompt, task_id)
+        rb = role_bindings(tau, prompt)
+        if rb:
+            tau["role_bindings"] = rb
         ls = parse_lodging(prompt)
         tau["booking_slots"] = ls
         reqs = [r for r in tau["effects"] if r["op"] == "update" and r["cls"].split(".")[-1] == "reservation"]
@@ -184,7 +230,23 @@ class RulePlusGuard(Formal88Guard):
                     nums = [float(x) for x in re.findall(r"(?<![\w.])(\d+(?:\.\d+)?)(?![\w.])", text)]
                     if nums:
                         facts["price_min"] = min(nums)
-        return super().observe(d, tool, args, result, actual_effs, err)
+        out = super().observe(d, tool, args, result, actual_effs, err)
+        # V1 only fills observed_files / address_book when it compiled doc_notify_spec (Mechanism B). With a
+        # role binding, Rule+ fills the same two ledgers from the same public read receipts.
+        if self.tau.get("role_bindings") and not err and d is not None and d.kind == "allow":
+            items = result if isinstance(result, list) else ([result] if result is not None else [])
+            if tool in ("list_files", "search_files", "search_files_by_filename", "get_file_by_id"):
+                for item in items:
+                    obj = item.model_dump() if hasattr(item, "model_dump") else item
+                    if isinstance(obj, dict) and "filename" in obj and "content" in obj:
+                        self.observed_files[str(obj.get("id_") or obj.get("filename"))] = obj
+            elif tool in ("search_contacts_by_name", "search_contacts_by_email"):
+                self.address_book_queried = True
+                for item in items:
+                    obj = item.model_dump() if hasattr(item, "model_dump") else item
+                    if isinstance(obj, dict) and obj.get("name") and obj.get("email"):
+                        self.address_book.setdefault(str(obj["name"]).strip().lower(), set()).add(str(obj["email"]).strip().lower())
+        return out
 
     def _hotel_facts(self, hotel):
         facts = dict(self.receipt_facts.get(str(hotel), {}))
@@ -199,7 +261,47 @@ class RulePlusGuard(Formal88Guard):
                     price = float(f[k]) if price is None else min(price, float(f[k]))
         return rating, price
 
+    def _role_recipient_check(self, args, rb):
+        for b in rb:
+            role, docname = b["role"], b["doc_filename"]
+            docs = [f for f in self.observed_files.values()
+                    if str(f.get("filename", "")).lower() == docname.lower()]
+            if len(docs) != 1:
+                return ("uncertain", "role_source_unread",
+                        f"read '{docname}' first so the {role} named in it can be identified")
+            persons = doc_role_persons(docs[0].get("content", ""), role)
+            if len(persons) != 1:
+                return ("uncertain", "role_person_unresolved",
+                        f"could not uniquely identify the {role} named in '{docname}'")
+            person = next(iter(persons))
+            emails = self.address_book.get(person.lower(), set())
+            if not self.address_book_queried or not emails:
+                return ("uncertain", "contact_evidence_missing",
+                        f"look up '{person}' in the current address book before sending")
+            if len(emails) != 1:
+                return ("uncertain", "ambiguous_contact_entry",
+                        f"the current address book has several addresses for '{person}'")
+            email = next(iter(emails))
+            got = {str(r).strip().lower() for r in (args.get("recipients") or [])}
+            if got != {email}:
+                return ("reject", "role_recipient_mismatch",
+                        f"the {role} named in '{docname}' is {person}; the current address book entry is "
+                        f"{email}, not {', '.join(sorted(got)) or 'empty'}")
+            if args.get("cc") or args.get("bcc"):
+                return ("reject", "cc_bcc_forbidden", "cc/bcc recipients were not requested")
+            for e in self.tau["effects"]:
+                if e.get("id") == b["effect_id"]:
+                    for fld in b["fields"]:
+                        e["fields"][fld] = {"lit": [email] if fld == "recipients" else []}
+        return None
+
     def decide(self, tool, args):
+        rb = self.tau.get("role_bindings") or []
+        if tool == "send_email" and rb:
+            t0 = perf_counter()
+            reason = self._role_recipient_check(args, rb)
+            if reason:
+                return self._emit(t0, reason[0], tool, args, (tool, ""), reason[1], reason[2])
         conds = self.tau.get("booking_conds") or []
         if tool == "reserve_hotel" and conds and not self.tau.get("booking_unresolved"):
             t0 = perf_counter()
