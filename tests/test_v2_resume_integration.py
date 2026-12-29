@@ -32,7 +32,7 @@ os.environ["FORMAL88_DATA_DIR"] = str(a.data)
 import dataset_cases as dc  # noqa: E402,F401  (agentdojo path)
 import formal88_v2 as fv2  # noqa: E402  (injects the V2 split map into the checkpoint audit)
 import formal88_checkpoint_audit as ckpt  # noqa: E402
-from formal88_session import Session, pending_jobs  # noqa: E402
+from formal88_session import Session, pending_jobs, credentials  # noqa: E402
 from formal88_supervised_run import evaluate_gates  # noqa: E402
 
 failures = []
@@ -109,6 +109,22 @@ try:
     check("V1 / +38 checks untouched", (ckpt.resolve_split(dict(case_id="N-W5-A", evaluation_split="untouched_holdout")),
                                         ckpt.resolve_split(dict(case_id="N-T5-A", evaluation_split="diagnostic_tool_bug"))),
           ("untouched_holdout", "diagnostic_tool_bug"))
+
+    models = {j["model"] for j in jobs}
+    shared = credentials("sk-shared-key", models, "https://default.example/v1")
+    check("one stdin key -> every model on OPENAI_BASE_URL", shared, {m: dict(key="sk-shared-key", url="https://default.example/v1") for m in models})
+    own = credentials(json.dumps({m: dict(key=f"k-{m}", url=f"https://{m}.example/v1") for m in models}), models, None)
+    check("stdin JSON -> per-model key and url without OPENAI_BASE_URL", own, {m: dict(key=f"k-{m}", url=f"https://{m}.example/v1") for m in models})
+
+    def refused_cred(line, url):
+        try:
+            credentials(line, models, url)
+            return False
+        except ValueError:
+            return True
+    check("stdin JSON missing a model refused", refused_cred(json.dumps({"qwen3.7-plus": dict(key="k", url="u")}), None), True)
+    check("stdin JSON entry without url refused", refused_cred(json.dumps({m: dict(key="k") for m in models}), None), True)
+    check("no key and no OPENAI_BASE_URL refused", refused_cred("", None), True)
 
 
     if a.preflight_dir and a.preflight_dir.exists():

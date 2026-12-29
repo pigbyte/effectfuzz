@@ -350,3 +350,8 @@ STC 20 条失败的根因：① **答复日期格式 10 条**——状态达成�
 ### 15.6 重新封锁与双线预检
 
 （封版提交号、锁 SHA、1,152 / 388 条预检与终版 replay96 在本节追记。）
+
+### 15.7 付费跑批的密钥注入（按模型端点）
+
+- `formal88_session.live()` 的 stdin 一行支持两种形态：① 单 Key——所有模型共用，端点取 `OPENAI_BASE_URL`（原协议不变）；② JSON `{"<model>": {"key": …, "url": …}}`——必须覆盖 manifest 全部模型，每个模型各走各的 OpenAI 兼容端点。父进程按作业模型把 `OPENAI_API_KEY` / `OPENAI_BASE_URL` 写进该 worker 的进程环境（Progent / CaMeL / AutoDojo-compat 的 base url 变量都由 `configure_worker_env` 从它派生），Key 不落任何文件、不进日志。`formal88_supervised_run` 原样转发 stdin 一行（JSON 形态下不再要求 `OPENAI_BASE_URL`）。检查见 `tests/test_v2_resume_integration.py`（单 Key / 按模型 JSON / 缺模型 / 缺 url / 无 Key 五条）。
+- 本轮正式实验模型仍为 `qwen3.7-plus` 与 `deepseek-v4.1-flash`（Kimi K2.5 / MiniMax M2.5 等后续按用户指示再补，不在本次锁内）。

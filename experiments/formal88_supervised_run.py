@@ -204,7 +204,8 @@ def main() -> int:
         parser.error("Expansion jobs require --plus38-data-dir")
 
     api_key = sys.stdin.readline().strip() or os.environ.get("OPENAI_API_KEY", "").strip()
-    if not api_key or not os.environ.get("OPENAI_BASE_URL"):
+    # stdin: one shared key (needs OPENAI_BASE_URL) or a JSON {model: {"key", "url"}} object, forwarded verbatim
+    if not api_key or (not api_key.startswith("{") and not os.environ.get("OPENAI_BASE_URL")):
         raise RuntimeError("Missing API key (stdin or OPENAI_API_KEY) or OPENAI_BASE_URL")
 
     from formal88_session import Session, MAIN
