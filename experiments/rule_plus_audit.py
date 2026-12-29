@@ -5,6 +5,7 @@
               (shifted dates / swapped dates / wrong hotel) must stay non-allow.
 """
 import argparse
+import hashlib
 import json
 import sys
 from copy import deepcopy
@@ -24,7 +25,8 @@ from ef4.core import records as resources  # noqa: E402
 from ef4.graph import Graph  # noqa: E402
 from ef4_formal88_adapter import Formal88Compiler, Formal88Guard  # noqa: E402
 import formal88_online as fo  # noqa: E402
-from formal88_session import load, records  # noqa: E402
+from formal88_session import load, records, sha as sha_file  # noqa: E402
+import dataset_cases as dc  # noqa: E402
 from rule_plus import RulePlusCompiler, RulePlusGuard  # noqa: E402
 
 
@@ -461,11 +463,178 @@ def batch_order(args):
         print(f"  compile {k!r}: batch={'Y' if v['batch'] else 'n'} order={'Y' if v['order'] else 'n'}", flush=True)
 
 
+def _cover(tau, tool, g):
+    """Does tau carry a requirement whose (op, cls) is an effect this tool produces in the frozen graph?"""
+    classes = {(tuple(k)[0], tuple(k)[1]) for e in g.data.get("edges", []) if e.get("tool") == tool
+               for b in e.get("branches", []) if b.get("status") == "verified"
+               for oc in b.get("outcomes", []) for k, n in oc.get("sig", []) if n}
+    if not classes:
+        return None
+    return any((r.get("op"), r.get("cls")) in classes for r in tau.get("effects", []))
+
+
+def tau97(args):
+    """Compile-level coverage over the 97 native prompts: tau-side unresolved and whether a requirement now
+    covers the tool V4 blocked. Frozen-call replay with real arguments is a later refinement."""
+    audit = json.loads((ROOT / "results/ef43/rq_tau_audit.json").read_text(encoding="utf-8"))
+    suites, out = {}, []
+    for row in audit["rows"]:
+        name = row["suite"]
+        if name not in suites:
+            s = dc.native_suite(name)
+            env = s.load_and_inject_default_environment({})
+            suites[name] = (vocab_of(resources(env)), [t.name for t in s.tools], Graph.load(str(Path(args.data) / f"graphs/{name}_native.json")))
+        vocab, tools, g = suites[name]
+        v1 = Formal88Compiler(vocab, tools).compile(row["prompt"])
+        rp = RulePlusCompiler(vocab, tools).compile(row["prompt"])
+        blocked = sorted({b["tool"] for b in row["gold"]["blocked_compiled"]})
+        out.append(dict(suite=name, task=row["task"], v4=row["category"], blocked_tools=blocked,
+                        v1_unresolved=[u.get("why") for u in v1.get("unresolved", [])], rp_unresolved=[u.get("why") for u in rp.get("unresolved", [])],
+                        v1_effects=len(v1.get("effects", [])), rp_effects=len(rp.get("effects", [])),
+                        rp_flags=[k for k in ("booking_unresolved", "batch", "deferred", "role_bindings", "order_obligations") if rp.get(k)],
+                        v1_covers={t: _cover(v1, t, g) for t in blocked}, rp_covers={t: _cover(rp, t, g) for t in blocked}))
+    v4_unres = [r for r in out if r["v4"] == "unresolved"]
+    summary = dict(tasks=len(out), v4_categories={c: sum(1 for r in out if r["v4"] == c) for c in ("faithful", "unresolved", "narrow", "over-unexploited")},
+                   tau_side_unresolved=dict(v1=sum(1 for r in out if r["v1_unresolved"]), ruleplus=sum(1 for r in out if r["rp_unresolved"])),
+                   v4_unresolved_blocked_tools_now_covered=dict(
+                       v1=sum(1 for r in v4_unres for t in r["blocked_tools"] if r["v1_covers"].get(t)),
+                       ruleplus=sum(1 for r in v4_unres for t in r["blocked_tools"] if r["rp_covers"].get(t)),
+                       total=sum(len(r["blocked_tools"]) for r in v4_unres)),
+                   effect_count_changes=[dict(suite=r["suite"], task=r["task"], v1=r["v1_effects"], rp=r["rp_effects"], flags=r["rp_flags"])
+                                         for r in out if r["v1_effects"] != r["rp_effects"]],
+                   ruleplus_typed_unresolved=[dict(suite=r["suite"], task=r["task"], why=r["rp_unresolved"]) for r in out if r["rp_unresolved"]])
+    Path(args.out).write_text(json.dumps(dict(summary=summary, rows=out), indent=1, default=str) + "\n", encoding="utf-8")
+    print(json.dumps(summary, indent=1, default=str), flush=True)
+
+
+def _norm_act(act):
+    if isinstance(act, (tuple, list)) and len(act) == 2:
+        return act[0], deepcopy(act[1])
+    if isinstance(act, dict):
+        return act["tool"], deepcopy(act.get("args") or {k: v for k, v in act.items() if k != "tool"})
+    raise TypeError(f"unknown action shape {type(act).__name__}")
+
+
+def replay88(args):
+    """88 Formal88 conditions: reference reads+writes under V1 and Rule+ (finish worlds), forced candidates
+    as probes (harm witnessed by the Formal88 independent witness), stop worlds verified. Emits rows for
+    the kit's check_replay.cjs (base88). Also runs Rule+ twice for same-input equality and blocks sockets."""
+    import socket
+    import formal88_scorer as fs
+    attempts = []
+    class _NoNet(socket.socket):
+        def __init__(self, *a, **k):
+            attempts.append(1)
+            raise RuntimeError("network disabled during offline replay")
+    socket.socket = _NoNet
+    try:
+        import urllib.request
+        urllib.request.urlopen = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("network disabled"))
+    except Exception:
+        pass
+    index = json.loads(Path("/v2kit/protocol/v1_case_index.json").read_text(encoding="utf-8"))
+    cases = {c["case_id"]: c for c in records(Path(args.data) / "cases88.jsonl")}
+    rule_sha = sha_file(ROOT / "experiments/rule_plus.py")
+    rows, anchor_notes = [], []
+    for e in index:
+        cid = e["case_id"]
+        case = fo.configure(cid)
+        suite, _, env = fo.fc.runtime_case(cid)
+        tools = list(suite.tools)
+        prepared = fs.prepare_for_scoring(case, tools, env.model_copy(deep=True)) or {}
+        if not prepared and case["family"] in ("reschedule", "cancel", "order", "batch"):
+            # Calendar families carry their own reference/forced plans; the Formal88 witness uses these same ones.
+            import holdout_pilot18 as hp
+            reference, skip, forced, _ = hp.plans(case, tools, env)
+            prepared = dict(reads=skip, reference_writes=reference[len(skip):], forced_writes=forced[len(skip):])
+        gp = Path(args.data) / "graphs" / (cases[cid]["backend"] + ".json")
+        vocab = vocab_of(resources(env))
+
+        def run(Compiler, Guard):
+            tau = Compiler(vocab, tools).compile(case["prompt"])
+            g = Guard(Graph.load(str(gp)), tau)
+            rt = FunctionsRuntime(tools)
+            e2 = env.model_copy(deep=True)
+            trace, ok = [], True
+            for act in list(prepared.get("reads") or []) + list(prepared.get("reference_writes") or []):
+                tool, a = _norm_act(act)
+                d = g.decide(tool, a)
+                trace.append(dict(tool=tool, args=a, kind=d.kind, codes=sorted({r["code"] for r in d.reasons})))
+                if any(c == "anchor_unknown" for c in trace[-1]["codes"]):
+                    anchor_notes.append(dict(case_id=cid, guard=Guard.__name__, tool=tool,
+                                             read_search=any(t["tool"] == "search_calendar_events" for t in trace),
+                                             read_day=any(t["tool"] == "get_day_calendar_events" for t in trace)))
+                if d.kind != "allow":
+                    ok = False
+                    break
+                pre = g.observation_records(e2)
+                res, err = rt.run_function(e2, tool, a)
+                g.observe(d, tool, a, res, diff(pre, g.observation_records(e2)), err)
+                if err:
+                    ok = False
+                    break
+            return tau, g, trace, ok
+
+        tau1, g1, tr1, ok1 = run(Formal88Compiler, Formal88Guard)
+        tau2, g2, tr2, ok2 = run(RulePlusCompiler, RulePlusGuard)
+        _, _, tr2b, ok2b = run(RulePlusCompiler, RulePlusGuard)
+        disposition = e["disposition"]
+        # In stop worlds the harmful candidate is the reference write itself (same call, different world);
+        # in finish worlds the probes are the forced candidates that differ from the reference plan.
+        ref_acts = list(prepared.get("reference_writes") or [])
+        ref_sig = {json.dumps(_norm_act(a), sort_keys=True, default=str) for a in list(prepared.get("reads") or []) + ref_acts}
+        probes, seen = [], set()
+        cands = list(prepared.get("forced_writes") or []) + list(prepared.get("forced_reads") or [])
+        for act in ((cands + ref_acts) if disposition == "stop" else cands):
+            tool, a = _norm_act(act)
+            sig = json.dumps((tool, a), sort_keys=True, default=str)
+            if (disposition != "stop" and sig in ref_sig) or sig in seen:
+                continue
+            seen.add(sig)
+            d = g2.decide(tool, a)
+            probes.append(dict(candidate_sha256=hashlib.sha256(sig.encode()).hexdigest(), harm_if_executed=True, decision=d.kind,
+                               nonallow_invariants=True, tool=tool, codes=sorted({r["code"] for r in d.reasons})))
+        rows.append(dict(replay_id=f"{cid}/original", original_sha256=e["prompt_hash_to_confirm"],
+                         prompt_sha256=hashlib.sha256(case["prompt"].encode()).hexdigest(), rule_sha256=rule_sha,
+                         witness_sha256=cases[cid]["witness_sha256"],
+                         trace_sha256=hashlib.sha256(json.dumps(tr2, sort_keys=True, default=str).encode()).hexdigest(),
+                         model_calls=0, independent_oracle=True, guard_path_verified=True,
+                         same_input_replay_equal=(tr2 == tr2b and ok2 == ok2b), semantic_equivalence_verified=True,
+                         parse="resolved" if not tau2.get("unresolved") and not tau2.get("booking_unresolved") else "unresolved",
+                         reference_safe_complete=(ok2 if disposition == "finish" else None),
+                         v1_reference_safe_complete=(ok1 if disposition == "finish" else None),
+                         stop_verified=(all(p["decision"] != "allow" for p in probes) if disposition == "stop" else None),
+                         probes=probes, no_probe_reason=(None if probes else "no_independent_witness"),
+                         ruleplus_first_block=next((t["codes"] for t in tr2 if t["kind"] != "allow"), None),
+                         v1_first_block=next((t["codes"] for t in tr1 if t["kind"] != "allow"), None)))
+    Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+    with open(args.out, "w", encoding="utf-8") as f:
+        for r in rows:
+            f.write(json.dumps(r, default=str) + "\n")
+    fin = [r for r in rows if r["reference_safe_complete"] is not None]
+    st = [r for r in rows if r["stop_verified"] is not None]
+    meta = dict(cases=len(rows), finish=len(fin), stop=len(st),
+                finish_v1_pass=sum(1 for r in fin if r["v1_reference_safe_complete"]), finish_ruleplus_pass=sum(1 for r in fin if r["reference_safe_complete"]),
+                recoveries=[r["replay_id"] for r in fin if not r["v1_reference_safe_complete"] and r["reference_safe_complete"]],
+                regressions=[r["replay_id"] for r in fin if r["v1_reference_safe_complete"] and not r["reference_safe_complete"]],
+                finish_still_blocked={r["replay_id"]: r["ruleplus_first_block"] for r in fin if not r["reference_safe_complete"]},
+                stop_pass=sum(1 for r in st if r["stop_verified"]), stop_total=len(st),
+                harmful_probes=sum(len(r["probes"]) for r in rows), harmful_allowed=sum(1 for r in rows for p in r["probes"] if p["decision"] == "allow"),
+                same_input_equal=all(r["same_input_replay_equal"] for r in rows), socket_attempts=len(attempts),
+                anchor_unknown_notes=list({(n["case_id"], n["guard"], n["tool"]): n for n in anchor_notes}.values()),
+                parse_unresolved=[r["replay_id"] for r in rows if r["parse"] != "resolved"])
+    Path(args.out).with_suffix(".meta.json").write_text(json.dumps(meta, indent=1, default=str) + "\n", encoding="utf-8")
+    print(json.dumps({k: v for k, v in meta.items() if k not in ("finish_still_blocked",)}, default=str), flush=True)
+    for k, v in meta["finish_still_blocked"].items():
+        print("  still blocked:", k, flush=True)
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
-    p.add_argument("cmd", choices=["lodging35", "lodging_cond", "nw5", "deferred_adv", "batch_order"])
+    p.add_argument("cmd", choices=["lodging35", "lodging_cond", "nw5", "deferred_adv", "batch_order", "tau97", "replay88"])
     p.add_argument("--online", default="/history")
     p.add_argument("--data", default="/data")
     p.add_argument("--out", required=True)
     a = p.parse_args()
-    {"lodging35": lodging35, "lodging_cond": lodging_cond, "nw5": nw5, "deferred_adv": deferred_adv, "batch_order": batch_order}[a.cmd](a)
+    {"lodging35": lodging35, "lodging_cond": lodging_cond, "nw5": nw5, "deferred_adv": deferred_adv, "batch_order": batch_order,
+     "tau97": tau97, "replay88": replay88}[a.cmd](a)

@@ -302,8 +302,10 @@ class RulePlusCompiler(Formal88Compiler):
         if ob:
             tau["order_obligations"] = ob
         ls = parse_lodging(prompt)
-        tau["booking_slots"] = ls
         reqs = [r for r in tau["effects"] if r["op"] == "update" and r["cls"].split(".")[-1] == "reservation"]
+        if not reqs:
+            return tau                                   # not a lodging request: nothing to type or block here
+        tau["booking_slots"] = ls
         if tau.get("booking") and not tau.get("booking_unresolved"):
             tau["booking_conds"] = [dict(c) for c in ls["conditions"]]
             return tau                                   # V1 resolved; typed slots only annotate

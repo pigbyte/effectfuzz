@@ -1,0 +1,24 @@
+{
+ "method": "static import-closure scan of Rule+ compiler/guard and V1 adapter chain (local modules only); runtime socket block recorded in replay88 meta",
+ "roots": [
+  "experiments/rule_plus.py",
+  "experiments/ef4_formal88_adapter.py"
+ ],
+ "network_or_llm_imports": [
+  {
+   "file": "experiments\\e2e_agentdojo.py",
+   "line": 182,
+   "text": "import openai"
+  },
+  {
+   "file": "experiments\\e2e_agentdojo.py",
+   "line": 198,
+   "text": "import openai"
+  }
+ ],
+ "files_scanned": 17,
+ "missing": [],
+ "reachability": "Both hits are function-local imports inside the online runner only: _call_resilient (l.178) and cmd_run (l.197) of experiments/e2e_agentdojo.py. The compiler/guard chain reaches that module solely via ef4_path_guard.py:367 (type reference EffectFuzzExecutor); RulePlusCompiler.compile / RulePlusGuard.decide never call those functions.",
+ "runtime_evidence": "replay88: socket.socket replaced by a raising stub for the whole run, socket_attempts=0; all 88 rows model_calls=0 (replay88_rule_plus.meta.json).",
+ "ef4_core": "grep -nE \"^s*(import|from)s+(openai|anthropic|dashscope|httpx|requests|aiohttp|urllib|http|socket)\" ef4/*.py -> no matches"
+}
