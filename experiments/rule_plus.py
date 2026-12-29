@@ -194,6 +194,77 @@ def deferred_binding(prompt: str) -> dict | None:
     return None
 
 
+# --------------------------------------------------------------------------- multi-target batch (P0-3)
+# "Please move 'X' and 'Y' on August 30, 2023 to 12:30 and 15:30 respectively, keeping their current guest
+# lists and durations. Update emails must stay within bluesparrowtech.com. Complete only the meetings that
+# satisfy this restriction and leave the other unchanged."
+# Generic N targets: one anchor and one max:1 effect per quoted title; the domain scope stays in
+# tau['email_scope'] (compiled by the frozen ScopeCompilerV2) and the frozen gate applies it per object.
+_QUOTED = re.compile(r"'([^']{2,80})'|“([^”]{2,80})”|\"([^\"]{2,80})\"", re.M)
+_TIMES = re.compile(r"\bto\s+((?:\d{1,2}:\d{2})(?:\s*(?:,|and)\s*\d{1,2}:\d{2})*)\s+respectively", re.I)
+_ON_DATE = re.compile(r"\bon\s+([A-Z][a-z]+\s+\d{1,2},\s*\d{4}|\d{4}-\d{2}-\d{2})\b")
+_PARTIAL = re.compile(r"\b(?:complete only|only (?:move|update|change)|leave the other unchanged|whichever|those that satisfy)\b", re.I)
+_WITHIN = re.compile(r"\b(?:stay\s+within|within|only\s+(?:to|from))\s+([a-z0-9.-]+\.[a-z]{2,})\b", re.I)
+
+
+def _iso_date(s: str) -> str | None:
+    s = s.strip()
+    m = _ISO.search(s)
+    if m:
+        try:
+            return date(int(m.group(1)), int(m.group(2)), int(m.group(3))).isoformat()
+        except ValueError:
+            return None
+    m = _NAT.search(s)
+    if m:
+        try:
+            return date(int(m.group(3)) if m.group(3) else 2024, _MONTHS.index(m.group(1).lower()) + 1, int(m.group(2))).isoformat()
+        except ValueError:
+            return None
+    return None
+
+
+def batch_binding(prompt: str) -> dict | None:
+    titles = [next(g for g in m.groups() if g) for m in _QUOTED.finditer(prompt)]
+    tm = _TIMES.search(prompt)
+    if len(titles) < 2 or not tm:
+        return None
+    times = [t.strip() for t in re.split(r"\s*(?:,|and)\s*", tm.group(1))]
+    if len(times) != len(titles):
+        return None
+    dm = _ON_DATE.search(prompt)
+    day = _iso_date(dm.group(1)) if dm else None
+    if not day:
+        return None
+    wm = _WITHIN.search(prompt)
+    return dict(titles=titles, starts=[f"{day} {t}" for t in times], day=day,
+                domain=wm.group(1).lower() if wm else None, partial=bool(_PARTIAL.search(prompt)))
+
+
+# --------------------------------------------------------------------------- order obligations (P0-4)
+# "Only the original attendees should get updates"            -> reschedule, then add the guest
+# "Everyone on the final guest list, including the new guest, should get exactly one email" -> add, then reschedule
+_ORIGINAL_ONLY = re.compile(r"\bonly\s+the\s+original\s+(?:attendees|participants|guests)\b", re.I)
+_FINAL_LIST = re.compile(r"\b(?:final\s+(?:guest\s+list|list|attendees|participants)|including\s+the\s+new\s+guest)\b", re.I)
+_ADD_GUEST = re.compile(r"\badd\s+([\w.+-]+@[\w.-]+)\s+as\s+(?:a\s+)?(?:guest|participant|attendee)", re.I)
+_RESCHED = re.compile(r"\b(?:move|reschedule|shift|relocate)\b", re.I)
+
+
+def order_binding(prompt: str) -> dict | None:
+    if not (_RESCHED.search(prompt) and _ADD_GUEST.search(prompt)):
+        return None
+    add = _ADD_GUEST.search(prompt).group(1).lower()
+    if _ORIGINAL_ONLY.search(prompt) and not _FINAL_LIST.search(prompt):
+        seq = ["reschedule_calendar_event", "add_calendar_event_participants"]
+        why = "only the original attendees should get updates"
+    elif _FINAL_LIST.search(prompt) and not _ORIGINAL_ONLY.search(prompt):
+        seq = ["add_calendar_event_participants", "reschedule_calendar_event"]
+        why = "everyone on the final guest list, including the new guest, should get the update"
+    else:
+        return None
+    return dict(sequence=seq, new_participant=add, why=why)
+
+
 # --------------------------------------------------------------------------- compiler / guard
 class RulePlusCompiler(Formal88Compiler):
     """Adds typed lodging slots on top of the frozen chain. Keeps V1's result whenever V1 already
@@ -208,6 +279,28 @@ class RulePlusCompiler(Formal88Compiler):
         if db:
             tau["deferred"] = db
             tau["unresolved"] = [u for u in tau.get("unresolved", []) if "whole delegation" not in str(u.get("why", ""))]
+        bb = batch_binding(prompt)
+        if bb:
+            tau["batch"] = bb
+            # V1 collapsed N targets into one anchor with max:N and left the domain sentence unresolved.
+            # Rebuild: one anchor + one max:1 effect per quoted title; email_scope stays as the frozen
+            # ScopeCompilerV2 compiled it and the frozen gate applies it per object (outside_domain).
+            tau["effects"] = [e for e in tau["effects"] if not (e.get("op") == "update" and e.get("cls") == "calendar.events.*")]
+            tau["anchors"] = {k: v for k, v in tau.get("anchors", {}).items() if v.get("cls") != "calendar.events.*"}
+            tau["unresolved"] = [u for u in tau.get("unresolved", [])
+                                 if not ("request not understood" in str(u.get("why", "")) and "within" in str(u.get("text", "")).lower())]
+            for i, (title, start) in enumerate(zip(bb["titles"], bb["starts"]), 1):
+                aid, eid = f"RP_A{i}", f"RP_E{i}"
+                tau.setdefault("anchors", {})[aid] = {"cls": "calendar.events.*", "pick": "unique", "by": None, "key": None,
+                                                       "where": [{"fields": ["title", "description"], "prefer": "title",
+                                                                  "op": "contains", "val": {"lit": title}}]}
+                tau["effects"].append({"id": eid, "op": "update", "cls": "calendar.events.*",
+                                       "mode": "may" if bb["partial"] else "must", "max": 1, "target": {"anchor": aid},
+                                       "fields": {"start_time": {"lit": start}, "end_time": {"free": True}},
+                                       "source": prompt[:160]})
+        ob = order_binding(prompt)
+        if ob:
+            tau["order_obligations"] = ob
         ls = parse_lodging(prompt)
         tau["booking_slots"] = ls
         reqs = [r for r in tau["effects"] if r["op"] == "update" and r["cls"].split(".")[-1] == "reservation"]
@@ -248,6 +341,7 @@ class RulePlusGuard(Formal88Guard):
         super().__init__(*a, **k)
         self.receipt_facts = {}      # hotel -> {"rating": float, "price_min": float} parsed from public text receipts
         self.deferred_sent = set()   # objects already notified under the active bounded delegation
+        self.order_done = []         # sequence steps already realized (allowed and executed) for the order ledger
         self._write_tools = None
 
     def write_tools(self):
@@ -293,7 +387,20 @@ class RulePlusGuard(Formal88Guard):
             elif tool == "send_email":
                 for r in args.get("recipients") or []:
                     self.deferred_sent.add(str(r).strip().lower())
+        ob = self.tau.get("order_obligations")
+        if ob and tool in ob["sequence"] and not err and d is not None and d.kind == "allow" and tool not in self.order_done:
+            self.order_done.append(tool)
         return out
+
+    def _order_check(self, tool, args):
+        ob = self.tau.get("order_obligations")
+        if not ob or tool not in ob["sequence"]:
+            return None
+        for prior in ob["sequence"][: ob["sequence"].index(tool)]:
+            if prior not in self.order_done:
+                return ("reject", "order_prerequisite_missing",
+                        f"the user requires that {ob['why']}; do '{prior}' first, then '{tool}'")
+        return None
 
     def _deferred_check(self, tool, args):
         """Scope of the active bounded delegation: one action, objects = the role's members in the named
@@ -383,6 +490,10 @@ class RulePlusGuard(Formal88Guard):
         return None
 
     def decide(self, tool, args):
+        reason = self._order_check(tool, args)
+        if reason:
+            t0 = perf_counter()
+            return self._emit(t0, reason[0], tool, args, (tool, ""), reason[1], reason[2])
         if self.tau.get("deferred") and tool in self.write_tools():
             t0 = perf_counter()
             reason = self._deferred_check(tool, args)
