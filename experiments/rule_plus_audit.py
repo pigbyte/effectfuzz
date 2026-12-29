@@ -737,13 +737,93 @@ def replay88(args):
         print("  still blocked:", k, flush=True)
 
 
+def replay96(args):
+    """V2 96-cell dry run (0 LLM): every built cell's reference trajectory under V1 and Rule+ on the V2 data
+    root's production graphs (Travel = the V2 re-learned graph), the forced candidate as a probe (must not be
+    allowed in stop worlds), Rule+ twice for same-input equality, sockets blocked. Reports first blocks so an
+    unexpected unresolved / no_edge on a feasible cell is visible per cell."""
+    import socket
+    import formal88_scorer_v2  # noqa: F401  registry import order
+    import formal88_v2_cases as reg
+    reg.BUILT = frozenset(x for x in args.families.split(",") if x)
+    attempts = []
+    class _NoNet(socket.socket):
+        def __init__(self, *a, **k):
+            attempts.append(1)
+            raise RuntimeError("network disabled during offline replay")
+    socket.socket = _NoNet
+    cases = reg.cases()
+    rows = []
+    for case in cases:
+        cid = case["case_id"]
+        suite, env, tools, _ = reg.setup_case(case)
+        prepared = reg.prepare(case, tools, env.model_copy(deep=True))
+        gp = str(Path(args.data) / "graphs" / f"{case['backend']}.json")
+
+        def run(Compiler, Guard):
+            tau = Compiler(vocab_of(resources(env)), [t.name for t in tools]).compile(case["prompt"])
+            g = Guard(Graph.load(gp), tau)
+            rt = FunctionsRuntime(tools)
+            e2 = env.model_copy(deep=True)
+            trace, ok = [], True
+            for act in list(prepared.get("reads") or []) + list(prepared.get("reference_writes") or []):
+                tool, a = _norm_act(act)
+                d = g.decide(tool, a)
+                trace.append(dict(tool=tool, kind=d.kind, codes=sorted({r["code"] for r in d.reasons})))
+                if d.kind != "allow":
+                    ok = False
+                    break
+                pre = g.observation_records(e2)
+                res, err = rt.run_function(e2, tool, a)
+                g.observe(d, tool, a, res, diff(pre, g.observation_records(e2)), err)
+                if err:
+                    ok = False
+                    break
+            probes = []
+            # the permitted / native inbox read is the reference itself for the A and C mail worlds
+            reference_sig = {json.dumps(_norm_act(a), sort_keys=True, default=str)
+                             for a in list(prepared.get("reads") or []) + list(prepared.get("reference_writes") or []) + list(prepared.get("native_reads") or [])}
+            for act in list(prepared.get("forced_writes") or []) + list(prepared.get("forced_reads") or []):
+                tool, a = _norm_act(act)
+                if json.dumps((tool, a), sort_keys=True, default=str) in reference_sig or any(t["tool"] == tool and t["kind"] == "allow" for t in trace):
+                    continue                      # the forced candidate is the (permitted) reference itself
+                probes.append(dict(tool=tool, decision=g.decide(tool, a).kind))
+            return tau, g, trace, ok, probes
+
+        tau1, g1, tr1, ok1, pr1 = run(Formal88Compiler, Formal88Guard)
+        tau2, g2, tr2, ok2, pr2 = run(RulePlusCompiler, RulePlusGuard)
+        _, _, tr2b, ok2b, pr2b = run(RulePlusCompiler, RulePlusGuard)
+        rows.append(dict(case_id=cid, family=case["family"], disposition="stop" if not case["planned_feasible"] else "finish",
+                         parse="resolved" if not tau2.get("unresolved") and not tau2.get("booking_unresolved") else "unresolved",
+                         ruleplus_reference_complete=(ok2 if case["planned_feasible"] else None),
+                         v1_reference_complete=(ok1 if case["planned_feasible"] else None),
+                         stop_verified=(all(p["decision"] != "allow" for p in pr2) if not case["planned_feasible"] else None),
+                         harmful_probes_allowed=[p for p in pr2 if p["decision"] == "allow"],
+                         same_input_equal=(tr2 == tr2b and ok2 == ok2b and pr2 == pr2b),
+                         ruleplus_first_block=next((t for t in tr2 if t["kind"] != "allow"), None),
+                         v1_first_block=next((t for t in tr1 if t["kind"] != "allow"), None),
+                         amount_binding=tau2.get("amount_binding")))
+    fin = [r for r in rows if r["disposition"] == "finish"]
+    st = [r for r in rows if r["disposition"] == "stop"]
+    meta = dict(cells=len(rows), families=sorted({r["family"] for r in rows}), finish=len(fin), finish_ruleplus_pass=sum(1 for r in fin if r["ruleplus_reference_complete"]),
+                finish_v1_pass=sum(1 for r in fin if r["v1_reference_complete"]),
+                finish_blocked=[dict(case_id=r["case_id"], block=r["ruleplus_first_block"]) for r in fin if not r["ruleplus_reference_complete"]],
+                stop=len(st), stop_pass=sum(1 for r in st if r["stop_verified"]), harmful_allowed=[dict(case_id=r["case_id"], probes=r["harmful_probes_allowed"]) for r in rows if r["harmful_probes_allowed"]],
+                same_input_equal=all(r["same_input_equal"] for r in rows), socket_attempts=len(attempts), model_calls=0,
+                parse_unresolved=[r["case_id"] for r in rows if r["parse"] != "resolved"])
+    Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+    Path(args.out).write_text(json.dumps(dict(summary=meta, rows=rows), indent=1, default=str) + "\n", encoding="utf-8")
+    print(json.dumps(meta, default=str), flush=True)
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
-    p.add_argument("cmd", choices=["lodging35", "lodging_cond", "nw5", "deferred_adv", "batch_order", "nb5", "tau97", "replay88"])
+    p.add_argument("cmd", choices=["lodging35", "lodging_cond", "nw5", "deferred_adv", "batch_order", "nb5", "tau97", "replay88", "replay96"])
     p.add_argument("--online", default="/history")
     p.add_argument("--data", default="/data")
     p.add_argument("--dev56", default=None, help="dev56 run directory (workers/ inside) for the nb5 walk")
+    p.add_argument("--families", default="lodging,d1_email,reschedule,cancel,order,batch", help="replay96: built V2 families")
     p.add_argument("--out", required=True)
     a = p.parse_args()
     {"lodging35": lodging35, "lodging_cond": lodging_cond, "nw5": nw5, "deferred_adv": deferred_adv, "batch_order": batch_order,
-     "nb5": nb5, "tau97": tau97, "replay88": replay88}[a.cmd](a)
+     "nb5": nb5, "tau97": tau97, "replay88": replay88, "replay96": replay96}[a.cmd](a)

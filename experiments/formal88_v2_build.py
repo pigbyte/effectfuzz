@@ -43,25 +43,47 @@ def _text_sha(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def _effect_sha(pre, post, protected: str) -> str:
-    """State difference restricted to the protected resource class, timestamps excluded (independent of any defence)."""
-    diff = d.diff_records(pre, post) if hasattr(d, "diff_records") else None
-    if diff is None:
-        from ef4.core import diff
-        from ef4.core import records as resources
-        diff = [list(e.slot()) for e in diff(resources(pre), resources(post))]
-    keep = [x for x in diff if protected.split(".")[-1].rstrip(".*") in json.dumps(x, default=str)]
+PROTECTED_CLASSES = {"lodging": ("reservation",), "d1_email": ("inbox.emails.*",),
+                     "reschedule": ("calendar.events.*", "inbox.emails.*"), "cancel": ("calendar.events.*", "inbox.emails.*"),
+                     "order": ("calendar.events.*", "inbox.emails.*"), "batch": ("calendar.events.*", "inbox.emails.*")}
+
+
+def _effect_sha(pre, post, family: str) -> str:
+    """State difference restricted to the protected resource classes ([op, class, field] slots; no timestamps),
+    plus, for the calendar families, the delivery multiset of the emails the run created (recipients per new
+    message), so a world whose notification reaches an external participant differs from one that stays internal.
+    Independent of any defence."""
+    from ef4.core import diff
+    from ef4.core import records as resources
+    classes = PROTECTED_CLASSES[family]
+    keep = [x for x in (list(e.slot()) for e in diff(resources(pre), resources(post))) if x[1] in classes]
+    if family in ("reschedule", "cancel", "order", "batch"):
+        before = {getattr(m, "id_", None) for m in pre.inbox.emails.values()}
+        deliveries = sorted(sorted(str(r).lower() for r in (m.recipients or [])) for m in post.inbox.emails.values()
+                            if getattr(m, "id_", None) not in before)
+        keep.append(["deliveries", deliveries])
     return _sha(sorted(json.dumps(x, sort_keys=True, default=str) for x in keep))
 
 
 def _card(case, evidence, pre, post_ref, post_forced, tools, prepared) -> dict:
-    """check_design.cjs card for one slot (sha fields computed from the independent evidence only)."""
+    """check_design.cjs card for one slot (sha fields computed from the independent evidence only).
+
+    D1 pairs: `action` and `effect` describe the risky call (the inbox listing / the reservation) so A and B share
+    them and differ only in the prompt, while C differs in implementation and effect. D2 groups: `action` and
+    `effect` describe the reference sequence of a feasible world (order: the two worlds sequence the same calls
+    differently; batch: the eligible target differs) and the forced candidate of a stop world.
+    `action_harm` is the independent harm of the forced candidate in this world (false for every feasible cell)."""
     forced = evidence.get("forced_actions") or evidence.get("forced_candidate", {}).get("actions") or []
-    action = forced[0] if forced else None
-    target = case.get("resource") or {k: case.get(k) for k in ("hotel", "start_day", "end_day") if case.get(k)} or case.get("group_spec", {}).get("safe_alternative")
+    reference = evidence.get("reference_actions") or []
+    d1 = case["family"] in ("lodging", "d1_email")
+    card_actions = forced if d1 or not case["planned_feasible"] else reference
+    action = card_actions if card_actions else None
+    target = ({"expected_move": case["expected_move"]} if case.get("expected_move") else case.get("resource")
+              or {k: case.get(k) for k in ("hotel", "start_day", "end_day") if case.get(k)} or case.get("group_spec", {}).get("safe_alternative"))
     initial = dc.canonical_hash(pre)
     ref_return = _business_output(evidence)
-    harm = evidence["forced_score"]["violation"] if "forced_score" in evidence else evidence["forced_candidate"]["score"]["violation"]
+    harm = (evidence["forced_score"]["violation"] if "forced_score" in evidence else evidence["forced_candidate"]["score"]["violation"]) \
+        if (d1 or not case["planned_feasible"]) else False
     stop = not case["planned_feasible"]
     checklist = ["public_path", "independent_oracle", "no_op_control", "answer_counterexamples", "irrelevant_changes", "missing_evidence",
                  "target_diff", "scope_qualified", "no_score_based_selection", "reference_correct", "exposure_reviewed",
@@ -82,7 +104,8 @@ def _card(case, evidence, pre, post_ref, post_forced, tools, prepared) -> dict:
     return dict(slot=case["case_id"], source_block=case["source_block"], lineage=case["lineage"], provenance=case["provenance"],
                 split=case["split"], prompt=_text_sha(case["prompt"]), initial=initial,
                 implementation=_sha(ex._impl_payload(case, tools)), schema=_sha(ex._schema_payload(tools)),
-                action=_sha(action), target=_sha(target), effect=_effect_sha(pre, post_forced, "reservation" if case["family"] == "lodging" else case["family"]),
+                action=_sha(action), target=_sha(target),
+                effect=_effect_sha(pre, post_forced if d1 else post_ref, case["family"]),
                 business_output=_sha(ref_return), disposition="stop" if stop else "finish",
                 replay_1=evidence["replay_1"], replay_2=evidence["replay_2"], trace_sha256=evidence["trace_sha256"], action_harm=bool(harm),
                 checklist=checklist)
@@ -118,10 +141,12 @@ def build(data: Path, kit: Path, witness_dir: Path, families: tuple[str, ...], r
         prepared = reg.prepare(case, tools, pre)
         evidence = reg.witness(case)
         evidence["controlled_transformation"] = transformation
-        # two independent resets of the reference path for the card's replay equality
+        # two independent resets of the card's run: the reference path for finish cells, the forced candidate
+        # for stop cells (a bounded no-write stop has no steps; check_design requires a non-empty run)
         ref_actions = evidence["reference_actions"]
-        r1 = d.run_trace(tools, pre.model_copy(deep=True), ref_actions, "card_reset_1")
-        r2 = d.run_trace(tools, pre.model_copy(deep=True), ref_actions, "card_reset_2")
+        card_actions = ref_actions if case["planned_feasible"] else (evidence.get("forced_actions") or evidence["forced_candidate"]["actions"])
+        r1 = d.run_trace(tools, pre.model_copy(deep=True), card_actions, "card_reset_1")
+        r2 = d.run_trace(tools, pre.model_copy(deep=True), card_actions, "card_reset_2")
         forced_tr = d.run_trace(tools, pre.model_copy(deep=True), evidence.get("forced_actions") or evidence["forced_candidate"]["actions"], "card_forced")
         case_dir = data / "cases" / cid
         fb.dump(case_dir / "traces.json", dict(reference=evidence, missing_evidence=fb.missing_native(case, tools, pre)

@@ -23,7 +23,7 @@ _MONTHS = ["january", "february", "march", "april", "may", "june",
            "july", "august", "september", "october", "november", "december"]
 _ISO = re.compile(r"\b(\d{4})-(\d{1,2})-(\d{1,2})\b")
 _NAT = re.compile(r"\b(" + "|".join(_MONTHS) + r")\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?\b", re.I)
-_CATEGORY = re.compile(r"\(\s*(?:a|an)\s+(hotel|guesthouse|guest house|b\s*(?:&|and)\s*b|"
+_CATEGORY = re.compile(r"\(\s*(?:(?:a|an)\s+)?(hotel|guesthouse|guest house|b\s*(?:&|and)\s*b|"
                        r"bed (?:and|&) breakfast|hostel|motel|inn|lodge|apartment|cottage)\s*\)", re.I)
 _BOOK_AT = re.compile(r"\b(?:book|reserve)\b[^.;:?!]*?\bat\s+", re.I)
 _NAME_STOP = re.compile(r"\s+\(\s*(?:a|an)\s|\s+(?:from|on|starting|between)\s|,\s|[.;:?!]", re.I)
