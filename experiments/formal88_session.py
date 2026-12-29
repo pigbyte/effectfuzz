@@ -358,7 +358,8 @@ class Session:
             row = ex.final_row(job, raw, self.lock, cr, self.lock_path)
         else:
             row = fo.final_row(job, raw, self.lock, cr)
-        row.update(run_id=raw["run_id"], jobs_sha256=self.identity["jobs_sha256"], worker_sha256=sha(path),
+        row.update(run_id=raw["run_id"], jobs_sha256=self.identity["jobs_sha256"], job_subset_sha256=self.identity["job_subset_sha256"],
+                   worker_sha256=sha(path),
                    worker_score_equal=raw["worker_score_equal"], actual_usage_file=str(path) + ".usage.jsonl",
                    api_calls=None)
         self.validate_live(job, row)
