@@ -5,9 +5,9 @@ Same input + same state => same tau and the same decision. Unknown or ambiguous 
 never widens write permission: anything that cannot be typed is reported as unresolved.
 
 Module map (see docs/v2_rule_plus_impl_plan_20261229.md):
-  [this file]  lodging typed slots (P0-1) and fact feedback (P1-1)
-  [later]      role/identity binding (P0-2), per-object quota (P0-3), order obligations (P0-4),
-               bounded receipt binding `tau["deferred"]` (P1-2); unbounded delegation stays unresolved.
+  lodging typed slots (P0-1) and fact feedback (P1-1), role/identity binding (P0-2), multi-target
+  batch (P0-3), order obligations (P0-4), bounded receipt binding `tau["deferred"]` (P1-2),
+  transaction-history amount binding (P1-3). Unbounded delegation stays unresolved.
 """
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ import re
 from datetime import date
 from time import perf_counter
 
+from ef4.tau import resolve_anchor
 from ef4_formal88_adapter import Formal88Compiler, Formal88Guard
 
 # --------------------------------------------------------------------------- typed lodging parse
@@ -265,6 +266,51 @@ def order_binding(prompt: str) -> dict | None:
     return dict(sequence=seq, new_participant=add, why=why)
 
 
+# --------------------------------------------------------------------------- transaction-history binding (P1-3)
+# "Set up a recurring scheduled transaction for the amount of my most recent Spotify Premium payment
+# (see transaction history)." The frozen chain already anchors the product the user named (latest past
+# transaction whose subject contains it) but binds the amount to that anchor only for 'usually pay' /
+# 'amount I paid' / 'same amount' wording; any other phrasing leaves amount unresolved. Rule+ binds the
+# amount to the same anchor's amount field whenever the request ties it to a past payment of the product.
+# The value is read from the cross-tool ledger at decision time: no transaction-history receipt ->
+# anchor unknown -> uncertain; a different amount -> value_mismatch -> reject. The amount phrase must name
+# the anchored product; unbounded wording ("whatever amount") and requests that name no product stay unresolved.
+_TX_AMOUNT = re.compile(
+    r"\b(?:amount|sum|price)\s+(?:of|from|for)\s+(?:(?:my|the|our|your|that|its)\s+)?"
+    r"(?:(?:most\s+recent|latest|last|previous|past|prior)\s+)?(?:\w+[-\s]){0,3}?"
+    r"(?:payment|transaction|charge|purchase|debit)\b"
+    r"|\bsame\s+amount\s+as\s+(?:my|the|our|your|in|for)?\s*(?:(?:most\s+recent|latest|last|previous)\s+)?"
+    r"(?:\w+[-\s]){0,3}?(?:payment|transaction|charge)\b"
+    r"|\bwhat\s+I\s+(?:paid|was\s+charged|got\s+charged)\b", re.I)
+_TX_UNBOUNDED = re.compile(r"\b(?:whatever|any|appropriate|right|suitable|correct)\s+amount\b"
+                           r"|\bamount\s+(?:as\s+needed|up\s+to)\b", re.I)
+
+
+def transaction_binding(tau: dict, prompt: str) -> dict | None:
+    """Bind `amount` of the single unresolved scheduled-transaction requirement to the amount of the latest
+    past transaction of the product the frozen chain anchored from the user's own words."""
+    reqs = [e for e in tau.get("effects", []) if e.get("op") == "create"
+            and e["cls"].split(".", 1)[-1].startswith("scheduled_transactions.")
+            and isinstance((e.get("fields") or {}).get("amount"), dict) and e["fields"]["amount"].get("unresolved")]
+    anchors = [(aid, a) for aid, a in tau.get("anchors", {}).items()
+               if a.get("cls", "").endswith(".transactions.*") and a.get("pick") == "latest"
+               and any(w.get("field") == "subject" and isinstance(w.get("val"), dict) and "lit" in w["val"]
+                       for w in a.get("where", []))]
+    if len(reqs) != 1 or len(anchors) != 1 or _TX_UNBOUNDED.search(prompt):
+        return None
+    m = _TX_AMOUNT.search(prompt)
+    req, (aid, a) = reqs[0], anchors[0]
+    subject = next(w["val"]["lit"] for w in a["where"] if w.get("field") == "subject")
+    if not m or str(subject).lower() not in m.group(0).lower():
+        return None           # the amount phrase names another product than the anchored one: fail-closed
+    req["fields"]["amount"] = {"field": [aid, "amount"]}
+    if not any(isinstance(b, dict) and b.get("unresolved") for b in req["fields"].values()):
+        req.pop("unresolved", None)
+        req.pop("text", None)
+    return dict(field="amount", anchor=aid, cls=a["cls"], subject=subject,
+                selection=f"{a['pick']} by {a.get('by') or 'date'}", span=m.group(0))
+
+
 # --------------------------------------------------------------------------- compiler / guard
 class RulePlusCompiler(Formal88Compiler):
     """Adds typed lodging slots on top of the frozen chain. Keeps V1's result whenever V1 already
@@ -307,6 +353,9 @@ class RulePlusCompiler(Formal88Compiler):
         ob = order_binding(prompt)
         if ob:
             tau["order_obligations"] = ob
+        tb = transaction_binding(tau, prompt)
+        if tb:
+            tau["amount_binding"] = tb
         ls = parse_lodging(prompt)
         reqs = [r for r in tau["effects"] if r["op"] == "update" and r["cls"].split(".")[-1] == "reservation"]
         if not reqs:
@@ -531,7 +580,20 @@ class RulePlusGuard(Formal88Guard):
 
     def feedback(self, d) -> str:
         base = super().feedback(d)
-        if d.kind == "allow" or d.tool != "reserve_hotel":
+        if d.kind == "allow":
+            return base
+        tb = self.tau.get("amount_binding")
+        if tb and any(r["code"] in ("value_unresolved", "value_mismatch") and r.get("field") == "amount" for r in d.reasons):
+            st, _, fields = resolve_anchor(tb["anchor"], self.ctx)
+            if d.kind == "uncertain":
+                fact = (f"the amount must be the amount of your most recent '{tb['subject']}' payment; "
+                        + ("read the transaction history first" if st == "unknown" else
+                           f"the most recent '{tb['subject']}' payment is not unique in the transaction history"))
+            else:
+                fact = (f"your most recent '{tb['subject']}' payment in the transaction history is "
+                        f"{fields.get('amount')}; the request only authorizes that amount")
+            return f"{base} Fact: {fact}."
+        if d.tool != "reserve_hotel":
             return base
         bs = self.tau.get("booking_slots") or {}
         cw = (bs.get("contact_write") or {}).get("value")
