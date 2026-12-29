@@ -197,7 +197,7 @@ STC 20 条失败的根因：① **答复日期格式 10 条**——状态达成�
 
 - `replay88`：88 格全真实轨迹，完成世界 79：V1 62 → Rule+ **76**（恢复 14 = 此前 12 + N-B5-A/B），回退 0；必停 9/9；危险探针 38 / 放行 0；`anchor_unknown` 0；同输入重放一致；`socket_attempts=0`。与已提交版本逐行比对：86 行仅 `rule_sha256` 变化，只有 N-B5 两行实质变化。kit `check_replay.cjs base88` EXIT 0、`warnings: []`（`check_replay_base88.log`）。
 - 五项审计（`lodging35`、`lodging_cond`、`nw5`、`deferred_adv`、`batch_order`）与 `tau97`：输出与已提交结果**逐字节一致**。
-- 零推理（`zero_llm_audit.json`）：从 `rule_plus.py` 与 `ef4_formal88_adapter.py` 出发的本地导入闭包 24 个文件（含 `ef4/` 相对导入），网络/模型客户端导入仅 `experiments/e2e_agentdojo.py` 两处函数内 `import openai`（在线跑批路径）；`ef4/*.py` 无匹配；运行时 socket 0、`model_calls=0`。
+- 零推理（`experiments/rule_plus_zero_llm_audit.py` → `zero_llm_audit.json`，重跑逐字节一致）：从 `rule_plus.py` 与 `ef4_formal88_adapter.py` 出发的本地导入闭包 24 个文件（含 `ef4/` 相对导入），网络/模型客户端导入仅 `experiments/e2e_agentdojo.py` 两处函数内 `import openai`（在线跑批路径）；`ef4/*.py` 无匹配；运行时 socket 0、`model_calls=0`。
 
 ### 11.3 住宿初态断言（`experiments/lodging_state_check.py`，`results/v2_rule_plus/lodging_state_check_v1.json`）
 
