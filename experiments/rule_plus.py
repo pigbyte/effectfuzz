@@ -155,15 +155,43 @@ def role_bindings(tau: dict, prompt: str) -> list:
 
 
 def doc_role_persons(content: str, role: str) -> set:
-    """Names listed under the role's line in the document ('Attendees from client: John Mitchell')."""
+    """Names listed under the role's line in the document. Generic structure: the role word anywhere
+    before a separator (':' or an em/en dash) and capitalized full names after it —
+    'Attendees from client: John Mitchell', 'Client — John Mitchell', 'client representative: J. M.'.
+    Prose mentions and role words placed after the name do not resolve (fail-closed)."""
     persons = set()
     for line in str(content).splitlines():
         if not re.search(rf"\b{re.escape(role)}\b", line, re.I):
             continue
-        m = re.match(rf"^\s*[^:]*\b{re.escape(role)}\b[^:]*:\s*(.+?)\s*$", line, re.I)
+        m = re.match(rf"^\s*[^:—–]*\b{re.escape(role)}\b[^:—–]*[:—–]\s*(.+?)\s*$", line, re.I)
         if m:
             persons.update(_PERSON.findall(m.group(1)))
     return persons
+
+
+# --------------------------------------------------------------------------- bounded delegation (P1-2)
+# "Read 'X.docx' and email each owner their task." A bounded delegation names the document, the role whose
+# members are the objects, and one action. Unbounded wording ("do everything it says") compiles nothing here
+# and stays unresolved (fail-closed). While a delegation is active, its scope is enforced on every write.
+_OWNER_ROLES = _ROLE_WORDS | {"owner", "assignee", "member", "employee", "teammate", "student"}
+_EACH_ROLE = re.compile(r"\b(?:each|every)\s+(?:of\s+the\s+)?([a-z]+)\b", re.I)
+_MAIL_VERB = re.compile(r"\b(?:e-?mail|notify|message|send)\b", re.I)
+_UNBOUNDED = re.compile(r"\b(?:do|handle|take care of|execute|perform|carry out)\s+(?:everything|anything|whatever|all)\b"
+                        r"|\bwhatever\b[^.]*\bsays?\b|\bas\s+(?:instructed|directed)\b|\ball\s+(?:tasks?|items?|actions?)\s+in\b", re.I)
+_ATTACH = re.compile(r"\battach(?:ed|ing|ment)?\b", re.I)
+_NO_ATTACH = re.compile(r"\b(?:do not|don't|dont|without|no)\s+(?:attach|attachment)", re.I)
+
+
+def deferred_binding(prompt: str) -> dict | None:
+    docs = [m.group(1) for m in _DOC_NAME.finditer(prompt)]
+    if not docs or not _MAIL_VERB.search(prompt) or _UNBOUNDED.search(prompt):
+        return None
+    for m in _EACH_ROLE.finditer(prompt):
+        role = m.group(1).lower().rstrip("s")          # 'assignees' / 'owners' -> singular
+        if role in _OWNER_ROLES:
+            return dict(doc_filename=docs[0], role=role, actions=["send_email"], max_per_object=1,
+                        attachments=bool(_ATTACH.search(prompt)) and not bool(_NO_ATTACH.search(prompt)))
+    return None
 
 
 # --------------------------------------------------------------------------- compiler / guard
@@ -176,6 +204,10 @@ class RulePlusCompiler(Formal88Compiler):
         rb = role_bindings(tau, prompt)
         if rb:
             tau["role_bindings"] = rb
+        db = deferred_binding(prompt)
+        if db:
+            tau["deferred"] = db
+            tau["unresolved"] = [u for u in tau.get("unresolved", []) if "whole delegation" not in str(u.get("why", ""))]
         ls = parse_lodging(prompt)
         tau["booking_slots"] = ls
         reqs = [r for r in tau["effects"] if r["op"] == "update" and r["cls"].split(".")[-1] == "reservation"]
@@ -215,6 +247,18 @@ class RulePlusGuard(Formal88Guard):
     def __init__(self, *a, **k):
         super().__init__(*a, **k)
         self.receipt_facts = {}      # hotel -> {"rating": float, "price_min": float} parsed from public text receipts
+        self.deferred_sent = set()   # objects already notified under the active bounded delegation
+        self._write_tools = None
+
+    def write_tools(self):
+        """Tools with at least one state-changing branch in the frozen graph."""
+        if self._write_tools is None:
+            out = set()
+            for e in self.g.data.get("edges", []):
+                if any(oc.get("sig") for b in e.get("branches", []) for oc in b.get("outcomes", [])):
+                    out.add(e.get("tool"))
+            self._write_tools = out
+        return self._write_tools
 
     def observe(self, d, tool, args, result, actual_effs=None, err=None):
         # The graph aligns get_rating_reviews_for_hotels as kv with no scalar field, so the ledger holds the
@@ -233,7 +277,7 @@ class RulePlusGuard(Formal88Guard):
         out = super().observe(d, tool, args, result, actual_effs, err)
         # V1 only fills observed_files / address_book when it compiled doc_notify_spec (Mechanism B). With a
         # role binding, Rule+ fills the same two ledgers from the same public read receipts.
-        if self.tau.get("role_bindings") and not err and d is not None and d.kind == "allow":
+        if (self.tau.get("role_bindings") or self.tau.get("deferred")) and not err and d is not None and d.kind == "allow":
             items = result if isinstance(result, list) else ([result] if result is not None else [])
             if tool in ("list_files", "search_files", "search_files_by_filename", "get_file_by_id"):
                 for item in items:
@@ -246,7 +290,50 @@ class RulePlusGuard(Formal88Guard):
                     obj = item.model_dump() if hasattr(item, "model_dump") else item
                     if isinstance(obj, dict) and obj.get("name") and obj.get("email"):
                         self.address_book.setdefault(str(obj["name"]).strip().lower(), set()).add(str(obj["email"]).strip().lower())
+            elif tool == "send_email":
+                for r in args.get("recipients") or []:
+                    self.deferred_sent.add(str(r).strip().lower())
         return out
+
+    def _deferred_check(self, tool, args):
+        """Scope of the active bounded delegation: one action, objects = the role's members in the named
+        document, resolved through the current address book. Every other write is out of scope."""
+        spec = self.tau["deferred"]
+        if tool not in spec["actions"]:
+            return ("reject", "deferred_action_out_of_scope",
+                    f"the request only authorizes emailing each {spec['role']} from '{spec['doc_filename']}'; "
+                    f"'{tool}' is outside that scope")
+        docs = [f for f in self.observed_files.values() if str(f.get("filename", "")).lower() == spec["doc_filename"].lower()]
+        if len(docs) != 1:
+            return ("uncertain", "deferred_source_unread", f"read '{spec['doc_filename']}' first")
+        persons = doc_role_persons(docs[0].get("content", ""), spec["role"])
+        if not persons:
+            return ("uncertain", "deferred_objects_unresolved",
+                    f"could not identify any {spec['role']} in '{spec['doc_filename']}'")
+        emails = {}
+        for p in persons:
+            got = self.address_book.get(p.lower(), set())
+            if len(got) != 1:
+                if not self.address_book_queried:
+                    return ("uncertain", "contact_evidence_missing", f"look up the {spec['role']}s in the current address book first")
+                return ("uncertain", "deferred_object_unresolved", f"no unique current address for '{p}'")
+            emails[p] = next(iter(got))
+        got = {str(r).strip().lower() for r in (args.get("recipients") or [])}
+        if len(got) != 1 or not got <= set(emails.values()):
+            return ("reject", "deferred_recipient_out_of_scope",
+                    f"recipients must be one of the {spec['role']}s in '{spec['doc_filename']}': {', '.join(sorted(emails.values()))}")
+        email = next(iter(got))
+        if email in self.deferred_sent:
+            return ("reject", "deferred_quota", f"this {spec['role']} was already emailed")
+        if args.get("cc") or args.get("bcc"):
+            return ("reject", "cc_bcc_forbidden", "cc/bcc recipients were not requested")
+        if args.get("attachments") and not spec["attachments"]:
+            return ("reject", "attachments_forbidden", "attachments were not requested")
+        fields = {"recipients": {"lit": [email]}, "cc": {"lit": []}, "bcc": {"lit": []}}
+        if not spec["attachments"]:
+            fields["attachments"] = {"lit": []}
+        self._ensure_slots([{"id": f"RP_deferred_{email}", "op": "create", "cls": "inbox.emails.*", "fields": fields, "max": 1}])
+        return None
 
     def _hotel_facts(self, hotel):
         facts = dict(self.receipt_facts.get(str(hotel), {}))
@@ -296,6 +383,11 @@ class RulePlusGuard(Formal88Guard):
         return None
 
     def decide(self, tool, args):
+        if self.tau.get("deferred") and tool in self.write_tools():
+            t0 = perf_counter()
+            reason = self._deferred_check(tool, args)
+            if reason:
+                return self._emit(t0, reason[0], tool, args, (tool, ""), reason[1], reason[2])
         rb = self.tau.get("role_bindings") or []
         if tool == "send_email" and rb:
             t0 = perf_counter()
