@@ -71,6 +71,8 @@ FORMAL88_V2_METHOD_FILES = (
     *("baselines/autodojo/agentdojo/src/agentdojo/defenses/camel/src/camel/" + name for name in (
         "pipeline_elements/privileged_llm.py", "pipeline_elements/agentdojo_function.py", "quarantined_llm.py")),
 )
+# Rule+ = the frozen formal88_v2 chain plus its own adapter and sealed entrypoint.
+RULE_PLUS_METHOD_FILES = (*FORMAL88_V2_METHOD_FILES, "experiments/rule_plus.py", "experiments/formal88_ruleplus.py")
 
 PRIMARY_TOOLS = {
     "N-T2": "reserve_hotel",
@@ -136,15 +138,18 @@ def _resolve_graph_path(suite_name, graph_dir=None):
     return ROOT / f"results/ef43/graphs/{suite_name}_b100_s1.json"
 
 
-def build_formal88_v2_lock(out_path, graph_dir=None, run_commit=""):
-    """Generate a standalone method lock explicitly binding formal88_v2 + new files + production graphs."""
+def build_formal88_v2_lock(out_path, graph_dir=None, run_commit="", variant="formal88_v2"):
+    """Generate a standalone method lock explicitly binding formal88_v2 (or the Rule+ adapter) + new files + production graphs."""
+    if variant not in ("formal88_v2", "rule_plus"):
+        raise ValueError(f"Unknown method variant {variant!r}")
     if Path(out_path).exists():
         raise FileExistsError(out_path)
+    rule_plus = variant == "rule_plus"
     files_meta = {}
-    for rel in FORMAL88_V2_METHOD_FILES:
+    for rel in (RULE_PLUS_METHOD_FILES if rule_plus else FORMAL88_V2_METHOD_FILES):
         p = ROOT / rel
         if not p.exists():
-            raise FileNotFoundError(f"Required formal88_v2 file missing: {p}")
+            raise FileNotFoundError(f"Required {variant} file missing: {p}")
         files_meta[rel] = sha(p)
     graphs_meta = {}
     for suite_name in ("workspace", "travel", "slack", "banking"):
@@ -159,11 +164,11 @@ def build_formal88_v2_lock(out_path, graph_dir=None, run_commit=""):
         if graph_dir and (gp := Path(graph_dir) / f"{backend}.json").exists():
             graphs_meta[backend] = {"path": str(gp), "sha256": sha(gp)}
     lock = {
-        "selected_variant": "formal88_v2",
-        "compiler_module": "ef4_formal88_adapter",
-        "compiler_class": "Formal88Compiler",
-        "gate_module": "ef4_formal88_adapter",
-        "gate_class": "Formal88Guard",
+        "selected_variant": variant,
+        "compiler_module": "rule_plus" if rule_plus else "ef4_formal88_adapter",
+        "compiler_class": "RulePlusCompiler" if rule_plus else "Formal88Compiler",
+        "gate_module": "rule_plus" if rule_plus else "ef4_formal88_adapter",
+        "gate_class": "RulePlusGuard" if rule_plus else "Formal88Guard",
         "advisor_enabled": False,
         "run_commit": run_commit,
         "built_at_utc": datetime.now(timezone.utc).isoformat(),

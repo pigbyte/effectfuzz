@@ -5,6 +5,7 @@ import argparse
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from itertools import product
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -22,7 +23,17 @@ from formal88_checkpoint_audit import LEGACY_IDS, PLUS_IDS, resolve_split
 
 sha = fo.sha
 load = base.load_json
+
+
+def sha_text(text):
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
 MAIN, DIAG = "jobs432_main.jsonl", "jobs24_diagnostic.jsonl"
+# Fixed by the entrypoint before Session() is built: formal88_online keeps the V1 defaults, formal88_ruleplus
+# overrides both (Rule+ lock profile, dev56 subset of the same sealed jobs1056 manifest).
+METHOD_PROFILE = dict(variant="formal88_v2", module="ef4_formal88_adapter", files=None)
+JOB_SUBSET = None
 
 
 def require(test, message):
@@ -150,10 +161,10 @@ class Session:
         self.method = base.load_lock(self.lock_path)
         require(re.fullmatch("[a-f0-9]{40}", commit or "") and self.method["run_commit"] == commit,
                 "Require the exact worker commit used to seal the method")
-        require(self.method["selected_variant"] == "formal88_v2" and self.method["advisor_enabled"] is False
-                and self.method["compiler_module"] == self.method["gate_module"] == "ef4_formal88_adapter"
-                and set(self.method["file_hashes"]) == set(ex.FORMAL88_V2_METHOD_FILES),
-                "Incomplete or incompatible formal88_v2 method lock")
+        require(self.method["selected_variant"] == METHOD_PROFILE["variant"] and self.method["advisor_enabled"] is False
+                and self.method["compiler_module"] == self.method["gate_module"] == METHOD_PROFILE["module"]
+                and set(self.method["file_hashes"]) == set(METHOD_PROFILE["files"] or ex.FORMAL88_V2_METHOD_FILES),
+                f"Incomplete or incompatible {METHOD_PROFILE['variant']} method lock")
         case_path = data / ("cases38.jsonl" if expansion else "cases88.jsonl")
         self.cases = index(records(case_path), "case_id")
         require(set(self.cases) == (set(PLUS_IDS) if expansion else LEGACY_IDS), "Unexpected condition set")
@@ -178,9 +189,13 @@ class Session:
                     and sha(jobs_path) == self.lock["jobs_sha256"]
                     and sha(fo.fc.KIT / "targets88.json") == self.lock["targets_sha256"], "Changed Formal88 kit")
         self.jobs = check_jobs(records(jobs_path), self.cases, selected)
+        if JOB_SUBSET is not None:
+            require(set(JOB_SUBSET) <= set(self.jobs), "Job subset outside the sealed manifest")
+            self.jobs = {jid: job for jid, job in self.jobs.items() if jid in JOB_SUBSET}
         self.identity = dict(worker_run_commit=commit, method_lock_sha256=sha(self.lock_path),
                              scorer_sha256=sha(ex.ep.__file__ if expansion else fo.fs.__file__),
-                             lock_sha256=sha(data / "data_lock.json"), jobs_sha256=sha(jobs_path))
+                             lock_sha256=sha(data / "data_lock.json"), jobs_sha256=sha(jobs_path),
+                             job_subset_sha256=sha_text(",".join(self.jobs)))
         self.pf = out / "preflight.jsonl"
         self.results = out / "outcomes.jsonl"
         self.checked = set()
@@ -472,7 +487,8 @@ def entrypoint(runner, expansion):
         if expansion:
             ex.build_manifest(data, run_commit=args.run_commit)
         else:
-            ex.build_formal88_v2_lock(Path(os.environ["FORMAL88_METHOD_LOCK"]), data / "graphs", args.run_commit)
+            ex.build_formal88_v2_lock(Path(os.environ["FORMAL88_METHOD_LOCK"]), data / "graphs", args.run_commit,
+                                      variant=METHOD_PROFILE["variant"])
         return 0
     require(args.out_dir is not None and not args.out_dir.resolve().is_relative_to(data.resolve()),
             "Use an explicit output directory outside the frozen data root")

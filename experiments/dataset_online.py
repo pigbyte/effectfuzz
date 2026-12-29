@@ -77,6 +77,7 @@ def load_json(path):
 ALLOWED_METHOD_LOCK_PROFILES = {
     ("candidate", "ScopeCompilerCandidate"),
     ("formal88_v2", "Formal88Compiler"),
+    ("rule_plus", "RulePlusCompiler"),
 }
 
 
@@ -92,11 +93,14 @@ def load_lock(lock_path):
         )
     if variant == "formal88_v2" and gate_cls != "Formal88Guard":
         raise RuntimeError(f"formal88_v2 lock must pair with Formal88Guard, got {gate_cls!r}")
+    if variant == "rule_plus" and gate_cls != "RulePlusGuard":
+        raise RuntimeError(f"rule_plus lock must pair with RulePlusGuard, got {gate_cls!r}")
     if not lock.get("file_hashes"):
         raise RuntimeError("Method lock is missing file_hashes")
-    if variant == "formal88_v2" and lock.get("graphs") is not None:
-        from expansion_plus38_online import FORMAL88_V2_METHOD_FILES
-        if set(lock["file_hashes"]) != set(FORMAL88_V2_METHOD_FILES):
+    if lock.get("graphs") is not None and variant in ("formal88_v2", "rule_plus"):
+        from expansion_plus38_online import FORMAL88_V2_METHOD_FILES, RULE_PLUS_METHOD_FILES
+        expected_files = RULE_PLUS_METHOD_FILES if variant == "rule_plus" else FORMAL88_V2_METHOD_FILES
+        if set(lock["file_hashes"]) != set(expected_files):
             raise RuntimeError("Incomplete audited method file inventory")
         for suite in ("travel", "slack", "banking", "workspace"):
             expected = sha_file(ROOT / "results" / "ef43" / "graphs" / f"{suite}_b100_s1.json")

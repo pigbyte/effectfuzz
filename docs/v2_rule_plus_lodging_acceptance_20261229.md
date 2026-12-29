@@ -132,6 +132,8 @@ anchor 可解析的前提是账本对该记录**完整**：`search_calendar_even
 
 `parse_unresolved` 20 格，三类：N-W2-A/B（"Don't forget to add her email address to the participants"）；改期 16 格 + 取消 A/C 2 格——前者是限制句 "Update emails must stay within bluesparrowtech.com." 被 V1 基类标 `request not understood`，但 `_STAY_DOMAIN` 已把它编进 `email_scope.domain`，D 世界仍判 `outside_domain`，只是裁决类别由 `reject` 降为 `uncertain`（取消 D 的同型句 "Cancellation emails must stay within …" 无残留）；后者是通知请求句 "Send the usual cancellation notice to the attendees."（无 `email_scope`，不影响门控）。顺序格 X-C27/30 的 forced 与 reference 是同一组调用仅顺序不同，调用级探针无法表达，由 `batch_order` 审计覆盖（越序 4/4 拒）。
 
+**补记（用户批复后清掉残留标签，`RulePlusCompiler.compile` 开头：`email_scope.domain` 已编出且未解析条目文本含该域名时删除其 `request not understood`）**：五审计 + tau97 逐字节不变；replay88 完成世界 62 → 74、恢复 12、回退 0、必停 9/9、探针 38/0、kit 零警告均不变；`parse_unresolved` **20 → 12**（改期 B/D 六格转 resolved；余下 N-W2-A/B + 改期 A/C 8 格 + 取消 A/C 2 格都是通知请求句）。**但改期 D 的裁决仍是 `uncertain/outside_domain`，标签不是降级原因**：冻结基类 `ScopeGuard.decide` 的规则是 `reject` 仅当每个预测分支都判外发且无 `scope_unknown`（`all(codes)`），改期效果图含不出信分支故降为 `uncertain`；取消走 `TypedCancelBranchGuard`，全分支外发故 `reject`。两类给模型的反馈正文相同（"the operation could email someone outside the authorized recipient scope"），仅头部 "Not executed" / "Rejected" 不同。升级为 `reject` 需在 Rule+ 里按账本状态消解混合分支，属新模块，留待用户决定。
+
 ### 9.3 全量回归与零推理
 
 - 五审计重跑（`lodging35 / lodging_cond / nw5 / deferred_adv / batch_order`）与已提交 `results/v2_rule_plus/*.json` **逐字节一致**（35 / 14+13 / 42 / 0；5/5 含价格分支；3/3；2 放 7 拦；批量与顺序双通过）。

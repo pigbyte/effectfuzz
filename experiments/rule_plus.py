@@ -272,6 +272,12 @@ class RulePlusCompiler(Formal88Compiler):
 
     def compile(self, prompt: str, task_id: str = "") -> dict:
         tau = super().compile(prompt, task_id)
+        scope_domain = (tau.get("email_scope") or {}).get("domain")
+        if scope_domain:
+            # The frozen chain compiles '<...> must stay within <domain>' into email_scope.domain but leaves the
+            # base compiler's 'request not understood' tag on that sentence; drop the stale tag.
+            tau["unresolved"] = [u for u in tau.get("unresolved", [])
+                                 if not (str(u.get("why", "")) == "request not understood" and scope_domain in str(u.get("text", "")).lower())]
         rb = role_bindings(tau, prompt)
         if rb:
             tau["role_bindings"] = rb
