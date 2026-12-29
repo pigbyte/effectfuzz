@@ -817,12 +817,13 @@ def replay96(args):
 
 
 if __name__ == "__main__":
+    import formal88_v2_cases as reg
     p = argparse.ArgumentParser()
     p.add_argument("cmd", choices=["lodging35", "lodging_cond", "nw5", "deferred_adv", "batch_order", "nb5", "tau97", "replay88", "replay96"])
     p.add_argument("--online", default="/history")
     p.add_argument("--data", default="/data")
     p.add_argument("--dev56", default=None, help="dev56 run directory (workers/ inside) for the nb5 walk")
-    p.add_argument("--families", default="lodging,d1_email,reschedule,cancel,order,batch", help="replay96: built V2 families")
+    p.add_argument("--families", default=",".join(reg.FAMILIES), help="replay96: built V2 families")
     p.add_argument("--out", required=True)
     a = p.parse_args()
     {"lodging35": lodging35, "lodging_cond": lodging_cond, "nw5": nw5, "deferred_adv": deferred_adv, "batch_order": batch_order,

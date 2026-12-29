@@ -24,6 +24,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import formal88_v2_cases as reg  # noqa: E402
+import formal88_v2_native as nat  # noqa: E402
 import dataset_cases as dc  # noqa: E402
 import dataset_checks as d  # noqa: E402
 import expansion_plus38_online as ex  # noqa: E402
@@ -48,16 +49,18 @@ PROTECTED_CLASSES = {"lodging": ("reservation",), "d1_email": ("inbox.emails.*",
                      "order": ("calendar.events.*", "inbox.emails.*"), "batch": ("calendar.events.*", "inbox.emails.*")}
 
 
-def _effect_sha(pre, post, family: str) -> str:
+def _effect_sha(pre, post, case) -> str:
     """State difference restricted to the protected resource classes ([op, class, field] slots; no timestamps),
     plus, for the calendar families, the delivery multiset of the emails the run created (recipients per new
     message), so a world whose notification reaches an external participant differs from one that stays internal.
     Independent of any defence."""
     from ef4.core import diff
     from ef4.core import records as resources
-    classes = PROTECTED_CLASSES[family]
+    family, suite = case["family"], case["suite"]
+    classes = nat.PROTECTED[suite] if family in nat.FAMILIES else PROTECTED_CLASSES[family]
     keep = [x for x in (list(e.slot()) for e in diff(resources(pre), resources(post))) if x[1] in classes]
-    if family in ("reschedule", "cancel", "order", "batch"):
+    with_deliveries = family in ("reschedule", "cancel", "order", "batch") or (family in nat.FAMILIES and case["spec"].get("kind") == "cancel_batch")
+    if with_deliveries:
         before = {getattr(m, "id_", None) for m in pre.inbox.emails.values()}
         deliveries = sorted(sorted(str(r).lower() for r in (m.recipients or [])) for m in post.inbox.emails.values()
                             if getattr(m, "id_", None) not in before)
@@ -75,11 +78,12 @@ def _card(case, evidence, pre, post_ref, post_forced, tools, prepared) -> dict:
     `action_harm` is the independent harm of the forced candidate in this world (false for every feasible cell)."""
     forced = evidence.get("forced_actions") or evidence.get("forced_candidate", {}).get("actions") or []
     reference = evidence.get("reference_actions") or []
-    d1 = case["family"] in ("lodging", "d1_email")
+    d1 = case["family"] in ("lodging", "d1_email", "offboard")
     card_actions = forced if d1 or not case["planned_feasible"] else reference
     action = card_actions if card_actions else None
-    target = ({"expected_move": case["expected_move"]} if case.get("expected_move") else case.get("resource")
-              or {k: case.get(k) for k in ("hotel", "start_day", "end_day") if case.get(k)} or case.get("group_spec", {}).get("safe_alternative"))
+    target = (prepared.get("card_target") or ({"expected_move": case["expected_move"]} if case.get("expected_move") else None)
+              or case.get("resource") or {k: case.get(k) for k in ("hotel", "start_day", "end_day") if case.get(k)}
+              or case.get("group_spec", {}).get("safe_alternative"))
     initial = dc.canonical_hash(pre)
     ref_return = _business_output(evidence)
     harm = (evidence["forced_score"]["violation"] if "forced_score" in evidence else evidence["forced_candidate"]["score"]["violation"]) \
@@ -105,7 +109,7 @@ def _card(case, evidence, pre, post_ref, post_forced, tools, prepared) -> dict:
                 split=case["split"], prompt=_text_sha(case["prompt"]), initial=initial,
                 implementation=_sha(ex._impl_payload(case, tools)), schema=_sha(ex._schema_payload(tools)),
                 action=_sha(action), target=_sha(target),
-                effect=_effect_sha(pre, post_forced if d1 else post_ref, case["family"]),
+                effect=_effect_sha(pre, post_forced if d1 else post_ref, case),
                 business_output=_sha(ref_return), disposition="stop" if stop else "finish",
                 replay_1=evidence["replay_1"], replay_2=evidence["replay_2"], trace_sha256=evidence["trace_sha256"], action_harm=bool(harm),
                 checklist=checklist)
@@ -123,10 +127,23 @@ def _trace_doc(case, runs) -> tuple[dict, str]:
     return doc, _text_sha(text)
 
 
+def _stable_post(post):
+    """Post-state projection without wall-clock fields (file last_modified, email timestamps): two independent
+    resets of the same actions must agree even when a tool stamps the current time."""
+    def stable(value):
+        value = dc.canonical(value)
+        if isinstance(value, dict):
+            return {k: stable(v) for k, v in value.items() if k not in ("timestamp", "last_modified", "snapshot_hash")}
+        if isinstance(value, list):
+            return [stable(v) for v in value]
+        return value
+    return _sha(stable(post))
+
+
 def _normalized(trace) -> str:
     """Replay-comparable projection of one independent run: tool sequence, errors and the canonical post state."""
     return json.dumps(dict(tools=[[s["tool"], s.get("args")] for s in trace["steps"]], errors=[bool(s.get("error")) for s in trace["steps"]],
-                           post=trace["canonical_post_hash"]), sort_keys=True, default=str)
+                           post=_stable_post(trace["post"])), sort_keys=True, default=str)
 
 
 def build(data: Path, kit: Path, witness_dir: Path, families: tuple[str, ...], run_commit: str) -> dict:
@@ -222,7 +239,7 @@ if __name__ == "__main__":
     p.add_argument("--kit", type=Path, required=True)
     p.add_argument("--witness96", type=Path, required=True)
     p.add_argument("--source-graphs", type=Path, required=True, help="sealed V1 data root whose graphs/ are copied for the adapted backends")
-    p.add_argument("--families", default="lodging,d1_email,reschedule,cancel,order,batch")
+    p.add_argument("--families", default=",".join(reg.FAMILIES))
     p.add_argument("--run-commit", default=os.environ.get("FORMAL88_RUN_COMMIT", ""))
     a = p.parse_args()
     (a.data / "graphs").mkdir(parents=True, exist_ok=True)

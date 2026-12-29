@@ -50,7 +50,7 @@ def build_pipe(suite, method, model, lock):
                       graph_file_sha256=fo.sha(graph_path))
 
 sess.METHOD_PROFILE = dict(variant="formal88_v2_96", module="rule_plus", files=RULE_PLUS_V2_96_METHOD_FILES)
-FAMILIES = tuple(x for x in os.environ.get("FORMAL88_V2_FAMILIES", "lodging,d1_email,reschedule,cancel,order,batch").split(",") if x)
+FAMILIES = tuple(x for x in os.environ.get("FORMAL88_V2_FAMILIES", ",".join(reg.FAMILIES)).split(",") if x)
 reg.BUILT = frozenset(FAMILIES)
 sess.CASE_SET = {c["case_id"] for c in reg.cases()}
 sess.JOB_METHODS = tuple(ex.METHODS)

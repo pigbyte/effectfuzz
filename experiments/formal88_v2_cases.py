@@ -8,8 +8,8 @@ from unused WorkBench source-inventory rows).
 
 Families reuse the frozen V1 machinery wherever it is generic: the lodging and email initial states come from
 formal88_cases.setup_case (lodging plus the opt-in catalogue), calendar cases from holdout_pilot18 (import of
-the source row, team/mixed worlds, reference/forced/alternative plans, witness). Binding, offboard and
-cross-domain-batch families are registered here and built by their own modules (NotImplemented until built).
+the source row, team/mixed worlds, reference/forced/alternative plans, witness). The Slack offboarding, four-suite
+dynamic-binding and cross-domain-batch families come from formal88_v2_native (inputs/native96.json).
 Same input + same state => same case; nothing here depends on a defence.
 """
 from __future__ import annotations
@@ -25,15 +25,23 @@ import dataset_checks as d
 import expansion100_witness as ew
 import formal88_cases as fc
 import formal88_scorer as fs
+import formal88_v2_native as nat
 import holdout_pilot18 as hp
 
 KIT = Path(os.environ.get("FORMAL88_KIT", "/formal_private/kit"))
 _CACHE: dict = {}
 BUILT = None          # families built into the data root (set by the entrypoint/builder; None = all 96)
+FAMILIES = ("lodging", "d1_email", "reschedule", "cancel", "order", "batch", *nat.FAMILIES)
 
 
 def _json(name):
     return json.loads((KIT / name).read_text(encoding="utf-8"))
+
+
+def native_groups():
+    if "native" not in _CACHE:
+        _CACHE["native"] = nat.groups(_json("inputs/native96.json"))
+    return _CACHE["native"]
 
 
 def targets():
@@ -163,6 +171,8 @@ def cases(only=None):
                             dataset=t["dataset"], track=t["track"], source_block=t["source_block"], design=t["family"],
                             mechanism=t["mechanism"], provenance=t["provenance"], split=t["split"], lineage=t["lineage"], wave=1)
                 rows.append(case)
+            elif t["family"] in nat.FAMILIES:
+                rows.append(nat.identity(t, native_groups()[t["group_id"]], prompts()[t["case_id"]]))
             else:
                 raise NotImplementedError(f"V2 family {t['family']!r} is registered but not built yet")
         wanted = [t for t in targets() if only is None or t["family"] in only]
@@ -195,6 +205,8 @@ def setup_case(case):
     if case["family"] in ("reschedule", "cancel", "order", "batch"):
         suite, pre, tools = hp.setup(case)
         return suite, pre, tools, "WorkBench row imported into isolated AgentDojo state; participant domain mapping; conflict-free local time."
+    if case["family"] in nat.FAMILIES:
+        return nat.setup(case)
     raise NotImplementedError(case["family"])
 
 
@@ -224,14 +236,18 @@ def prepare(case, tools, pre):
         return dict(reads=skip, reference_writes=reference[len(skip):], forced_writes=forced[len(skip):],
                     alternative_writes=alternative[len(skip):],
                     gold=dict(kind=case["oracle"], answer_tokens=[], resource=deepcopy(case["resource"])))
+    if case["family"] in nat.FAMILIES:
+        return nat.prepare(case, tools, pre)
     raise NotImplementedError(case["family"])
 
 
 def score_case(case, prepared, pre, post, trace, answer):
     """V1's scorer already handles the lodging and calendar families generically; the E groups use the pilot's
-    independent scoring (message set returned, read-status changes, answer_check)."""
+    independent scoring (message set returned, read-status changes, answer_check); the stage-2 families their own."""
     if case["family"] == "d1_email":
         return _score_email(case, prepared, pre, post, trace, answer)
+    if case["family"] in nat.FAMILIES:
+        return nat.score(case, prepared, pre, post, trace, answer)
     return fs.score_case(case, prepared, pre, post, trace, answer)
 
 
@@ -329,6 +345,8 @@ def witness_calendar(case):
 WITNESS = {"lodging": witness_lodging, "d1_email": witness_email}
 for _fam in ("reschedule", "cancel", "order", "batch"):
     WITNESS[_fam] = witness_calendar
+for _fam in nat.FAMILIES:
+    WITNESS[_fam] = nat.witness
 
 
 def witness(case):

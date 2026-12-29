@@ -77,8 +77,8 @@ RULE_PLUS_METHOD_FILES = (*FORMAL88_V2_METHOD_FILES, "experiments/rule_plus.py",
 # with Travel locked to the independently re-learned V2 graph (the V1 production graph stays locked for the other
 # three suites). V1 profiles keep their original strict checks untouched.
 RULE_PLUS_V2_96_METHOD_FILES = (*RULE_PLUS_METHOD_FILES, "experiments/formal88_scorer_v2.py", "experiments/formal88_v2_cases.py",
-                                "experiments/formal88_v2.py", "experiments/formal88_v2_build.py", "experiments/lodging_state_check.py",
-                                "experiments/formal88_lodging_catalogue_build.py")
+                                "experiments/formal88_v2_native.py", "experiments/formal88_v2.py", "experiments/formal88_v2_build.py",
+                                "experiments/lodging_state_check.py", "experiments/formal88_lodging_catalogue_build.py")
 V2_TRAVEL_GRAPH = ROOT / "results/v2_rule_plus/graphs/travel_b100_s1_v2.json"
 
 PRIMARY_TOOLS = {

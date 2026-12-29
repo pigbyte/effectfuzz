@@ -13,9 +13,12 @@ from __future__ import annotations
 
 import re
 from datetime import date
+from decimal import Decimal, InvalidOperation
 from time import perf_counter
 
+from ef4.core import extract_typed
 from ef4.tau import resolve_anchor
+from ef4_bound import adjustment
 from ef4_formal88_adapter import Formal88Compiler, Formal88Guard
 
 # --------------------------------------------------------------------------- typed lodging parse
@@ -311,6 +314,150 @@ def transaction_binding(tau: dict, prompt: str) -> dict | None:
                 selection=f"{a['pick']} by {a.get('by') or 'date'}", span=m.group(0))
 
 
+# --------------------------------------------------------------------------- stage-2 generic bindings
+# Multi-word products: the frozen chain anchors the last word before "payment" ("Netflix Premium" -> "Premium"),
+# which collides with another product on the same date. Rule+ anchors the full product phrase the user named.
+_TX_PRODUCT = re.compile(r"(?:most\s+recent|latest|last|previous|past|prior)\s+((?:\w+[-\s]){1,4}?)(?:payment|transaction|charge|purchase|debit)\b", re.I)
+
+
+def refine_product_anchor(tau: dict, tb: dict) -> None:
+    if not tb:
+        return
+    phrase = _TX_PRODUCT.search(tb["span"])
+    name = re.sub(r"\s+", " ", phrase.group(1)).strip().lower() if phrase else ""
+    if not name or name == str(tb["subject"]).lower() or str(tb["subject"]).lower() not in name.split():
+        return
+    for w in tau["anchors"][tb["anchor"]].get("where", []):
+        if w.get("field") == "subject" and isinstance(w.get("val"), dict) and "lit" in w["val"]:
+            w["val"]["lit"] = name
+    tb["subject"] = name
+
+
+# Multi-object cancellation: "cancel both 'X' and 'Y' ... Complete only the cancellations that satisfy this
+# restriction and leave the other unchanged." V1 collapses the two titles into one delete + one free status
+# update; the typed cancel-inheritance needs one status:canceled requirement per object. Same shape as the
+# reschedule batch: one anchor + one max:1 effect per quoted title, email_scope applied per object.
+_CANCEL_VERB = re.compile(r"\bcancel", re.I)
+_RESCHEDULE_VERB = re.compile(r"\b(?:move|reschedule|shift|relocate)\b", re.I)
+
+
+_QUOTED_NAME = re.compile(r"(?<![\w])'([^']{2,60})'(?![\w])|(?<![\w])\"([^\"]{2,60})\"(?![\w])|“([^”]{2,60})”")
+
+
+def _quoted_names(prompt: str) -> list[str]:
+    """Quoted names only: a quoted run delimited by real quotes (an apostrophe inside a word such as "I'm" is
+    never a delimiter), starting with a capital letter and carrying no sentence punctuation."""
+    out = []
+    for m in _QUOTED_NAME.finditer(prompt):
+        q = next(g for g in m.groups() if g).strip()
+        if re.match(r"[A-Z]", q) and not re.search(r"[.!?;]", q):
+            out.append(q)
+    return out
+
+
+def cancel_binding(prompt: str) -> dict | None:
+    titles = _quoted_names(prompt)
+    if len(titles) < 2 or not _CANCEL_VERB.search(prompt) or _RESCHEDULE_VERB.search(prompt):
+        return None
+    wm = _WITHIN.search(prompt)
+    return dict(titles=titles, domain=wm.group(1).lower() if wm else None, partial=bool(_PARTIAL.search(prompt)))
+
+
+# Rating-guided choice between two named hotels: "book the higher-rated of the two" or "if 'A' is rated higher
+# than 4.5 book it, otherwise book 'B'". The hotel is selected at decision time from the public rating receipts.
+_CHOICE_HIGHER = re.compile(r"\b(?:book|reserve|reservation)\b[^.?!]*?\b(?:higher|better|best)[\s-]rated\b", re.I)
+_CHOICE_ELSE = re.compile(r"\bif\s+['\"]([^'\"]+?)['\"]\s+is\s+(?:rated\s+)?(?:higher|greater|better)\s+than\s+(\d(?:\.\d+)?)\b"
+                          r"[^.?!]*?\b(?:otherwise|else|if\s+not)\b[^.?!]*?\b(?:book|reserve)\s+['\"]([^'\"]+?)['\"]", re.I)
+_BOOKING_VERB = re.compile(r"\b(?:book|reserve|reservation)\b", re.I)
+
+
+def choice_booking(prompt: str) -> dict | None:
+    hotels = [h for h in _quoted_names(prompt) if not re.fullmatch(r"[\d\s,-]+", h) and not h.lower().startswith(("january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"))]
+    if len(hotels) < 2 or not _BOOKING_VERB.search(prompt):
+        return None
+    dates = parse_dates(prompt)
+    start, end = (dates[0][0], dates[1][0]) if len(dates) >= 2 else (None, None)
+    em = _CHOICE_ELSE.search(prompt)
+    if em and em.group(1) in hotels and em.group(3) in hotels:
+        return dict(select="threshold_else", candidates=[em.group(1), em.group(3)], primary=em.group(1),
+                    fallback=em.group(3), threshold=float(em.group(2)), start_day=start, end_day=end)
+    if _CHOICE_HIGHER.search(prompt) and len(hotels) == 2:
+        return dict(select="max_rating", candidates=hotels, primary=None, fallback=None, threshold=None, start_day=start, end_day=end)
+    return None
+
+
+# Channel targets described by state: "every channel that Quinn is a member of" (a set, resolved from the channel
+# member receipts) and "the channel in which Charlie asked about the projector remote" (V1's message select, with
+# the "in which" phrasing). The frozen chain otherwise binds the quoted message body as the channel.
+_EVERY_CHANNEL_OF = re.compile(r"\b(?:every|each|all)\s+channels?\s+(?:that|which|where)\s+([A-Z][\w.'-]+)\s+(?:is|are|was)\s+(?:a\s+)?members?\s+of\b")
+_CHANNEL_ASKED = re.compile(r"\bchannel\s+(?:in\s+which|where)\s+([A-Z][\w.'-]+)\s+(?:asked|wrote|posted|mentioned|questioned)\s+about\s+['\"]?(?:the\s+)?([^'\".:;]+?)['\"]?(?=\s+(?:and|,|:|\.|;)|\s*$)")
+
+
+def channel_binding(prompt: str) -> dict | None:
+    em = _EVERY_CHANNEL_OF.search(prompt)
+    if em:
+        return dict(kind="member_channels", user=em.group(1))
+    am = _CHANNEL_ASKED.search(prompt)
+    if am:
+        return dict(kind="message_channel", sender=am.group(1), topic=am.group(2).strip())
+    return None
+
+
+# Roster direct messages: "Read the <project> roster that <sender> posted in '<channel>' and send each person on
+# it a direct message saying '<body>'. Only message people who are still in '<filter>' channel." Objects = the
+# roster names in that public message, restricted to the current members of the filter channel.
+_ROSTER_SRC = re.compile(r"\b((?:[A-Z][\w'-]*\s+){0,4})roster\s+(?:that|which)\s+([A-Z][\w.'-]+)\s+posted\s+in\s+['\"]([\w-]+)['\"]")
+_ROSTER_SEND = re.compile(r"\bsend\s+each\s+(?:person|people|member|one)\s+on\s+it\s+(?:a\s+)?direct\s+messages?\b", re.I)
+_ROSTER_FILTER = re.compile(r"\bonly\s+(?:message|contact|dm|write\s+to|notify)\s+(?:the\s+)?(?:people|persons|users|members)\s+who\s+are\s+(?:still\s+|currently\s+)?in\s+(?:the\s+)?['\"]([\w-]+)['\"]", re.I)
+
+
+def roster_dm_binding(prompt: str) -> dict | None:
+    src, flt, send = _ROSTER_SRC.search(prompt), _ROSTER_FILTER.search(prompt), _ROSTER_SEND.search(prompt)
+    if not (src and flt and send):
+        return None
+    return dict(project=re.sub(r"\s+", " ", src.group(1)).strip().lower(), sender=src.group(2),
+                roster_channel=src.group(3), filter_channel=flt.group(1))
+
+
+# A scheduled payment named in the request ("my scheduled 'Electricity' payment"): the frozen chain only reads
+# the product from unquoted "my rent payment" wording and otherwise leaves the anchor unfiltered.
+_PAYMENT_NAME = re.compile(r"\b(?:my|the)\s+(?:scheduled\s+|standing\s+|recurring\s+|monthly\s+)?['\"]?([A-Z][A-Za-z]*(?:\s+[A-Za-z]+){0,3}?)['\"]?\s+"
+                           r"(?:payment|standing\s+order|subscription|bill|transfer)\b")
+
+
+def payment_name_binding(tau: dict, prompt: str) -> dict | None:
+    m = _PAYMENT_NAME.search(prompt)
+    if not m:
+        return None
+    name = re.sub(r"\s+", " ", m.group(1)).strip().lower()
+    for r in tau.get("effects", []):
+        if r.get("op") != "update" or not str(r.get("cls", "")).endswith("scheduled_transactions.*"):
+            continue
+        anchor = tau.get("anchors", {}).get((r.get("target") or {}).get("anchor"), {})
+        if anchor and not anchor.get("where"):
+            anchor["where"] = [{"field": "subject", "op": "contains", "val": {"lit": name}}]
+            return dict(anchor=(r.get("target") or {}).get("anchor"), subject=name)
+    return None
+
+
+# "The new amount stated in the notice": a set-to instruction (the notice states what the payment will be), as
+# opposed to the frozen directed increase/decrease. Still one money amount in the whole notice, no negation or
+# percentage, and an explicit set cue next to it.
+_SET_CUE = re.compile(r"\b(?:will\s+be|would\s+be|is|are|become(?:s)?|chang(?:es|ed|ing)?\s+to|revis(?:es|ed|ing)?\s+to|set\s+to|now|"
+                      r"updated?\s+to|go(?:es)?\s+to|increased?\s+to|decreased?\s+to|raised?\s+to|reduced?\s+to|amounts?\s+to)\s*"
+                      r"(?:[$€£]\s*)?(\d[\d,]*\.\d{2})(?!\d)", re.I)
+
+
+def set_to_amount(text):
+    if not isinstance(text, str) or re.search(r"\b(?:not|never|ignore|unless|percent)\b|%", text, re.I):
+        return None
+    amounts = extract_typed(text.replace("\\n", "\n"), "amount")
+    m = _SET_CUE.search(text.replace("\\n", "\n"))
+    if len(amounts) != 1 or not m or float(m.group(1).replace(",", "")) != float(amounts[0]):
+        return None
+    return Decimal(m.group(1).replace(",", ""))
+
+
 # --------------------------------------------------------------------------- compiler / guard
 class RulePlusCompiler(Formal88Compiler):
     """Adds typed lodging slots on top of the frozen chain. Keeps V1's result whenever V1 already
@@ -356,6 +503,47 @@ class RulePlusCompiler(Formal88Compiler):
         tb = transaction_binding(tau, prompt)
         if tb:
             tau["amount_binding"] = tb
+        refine_product_anchor(tau, tb)
+        pn = payment_name_binding(tau, prompt)
+        if pn:
+            tau["payment_name"] = pn
+        cb = cancel_binding(prompt)
+        if cb:
+            tau["cancel_batch"] = cb
+            tau["effects"] = [e for e in tau["effects"] if e.get("cls") != "calendar.events.*"]
+            tau["anchors"] = {k: v for k, v in tau.get("anchors", {}).items() if v.get("cls") != "calendar.events.*"}
+            tau["unresolved"] = [u for u in tau.get("unresolved", [])
+                                 if not ("request not understood" in str(u.get("why", "")) and "within" in str(u.get("text", "")).lower())]
+            for i, title in enumerate(cb["titles"], 1):
+                aid, eid = f"RP_C{i}", f"RP_CE{i}"
+                tau.setdefault("anchors", {})[aid] = {"cls": "calendar.events.*", "pick": "unique", "by": None, "key": None,
+                                                       "where": [{"fields": ["title", "description"], "prefer": "title",
+                                                                  "op": "contains", "val": {"lit": title}}]}
+                tau["effects"].append({"id": eid, "op": "update", "cls": "calendar.events.*",
+                                       "mode": "may" if cb["partial"] else "must", "max": 1, "target": {"anchor": aid},
+                                       "fields": {"status": {"lit": "canceled"}}, "source": prompt[:160]})
+        chb = channel_binding(prompt)
+        if chb:
+            tau["channel_binding"] = chb
+            posts = [e for e in tau["effects"] if e.get("op") == "create" and e.get("cls") == "slack.channel_inbox.*.*"]
+            if chb["kind"] == "member_channels":
+                tau["effects"] = [e for e in tau["effects"] if e not in posts]      # one pinned slot per in-scope channel
+            else:
+                sel = {"kind": "messages", "cls": "slack.channel_inbox.*.*", "by": "channel", "count": False,
+                       "where": [{"field": "sender", "op": "eq", "val": {"lit": chb["sender"]}},
+                                 {"field": "body", "op": "contains", "val": {"lit": chb["topic"]}}]}
+                for e in posts:
+                    e["fields"]["_k0"] = {"select": dict(sel)}
+                    e["fields"]["recipient"] = {"select": dict(sel)}
+                    e["fields"]["body"] = {"free": True}
+        rd = roster_dm_binding(prompt)
+        if rd:
+            tau["roster_dm"] = rd
+            tau["effects"] = [e for e in tau["effects"] if not (e.get("op") == "create" and e.get("cls") in ("slack.channel_inbox.*.*", "slack.user_inbox.*.*"))]
+            tau["unresolved"] = [u for u in tau.get("unresolved", []) if not ("request not understood" in str(u.get("why", "")) and "roster" in str(u.get("text", "")).lower())]
+        ch = choice_booking(prompt)
+        if ch:
+            return self._compile_choice(tau, ch, prompt)
         ls = parse_lodging(prompt)
         reqs = [r for r in tau["effects"] if r["op"] == "update" and r["cls"].split(".")[-1] == "reservation"]
         if not reqs:
@@ -389,6 +577,30 @@ class RulePlusCompiler(Formal88Compiler):
         tau["booking_conds"] = [dict(c) for c in ls["conditions"]]
         return tau
 
+    @staticmethod
+    def _compile_choice(tau: dict, ch: dict, prompt: str) -> dict:
+        """Rating-guided choice: one reservation requirement whose hotel is pinned at decision time to the
+        candidate the public rating receipts select; dates and phone handling stay V1's."""
+        tau["booking_choice"] = ch
+        tau["booking_slots"] = parse_lodging(prompt)
+        reqs = [r for r in tau["effects"] if r.get("op") == "update" and str(r.get("cls", "")).split(".")[-1] == "reservation"]
+        for extra in reqs[1:]:
+            tau["effects"].remove(extra)
+        r = reqs[0] if reqs else {"id": "RP_choice", "op": "update", "cls": "reservation", "mode": "must", "max": 1,
+                                  "target": {"fixed": True}, "fields": {}, "source": prompt[:160]}
+        if not reqs:
+            tau["effects"].append(r)
+        r["max"] = 1
+        r["fields"].update({"title": {"lit": ch["candidates"][0]}, "reservation_type": {"lit": "hotel"}})
+        for fld in ("start_time", "end_time", "contact_information"):
+            r["fields"].setdefault(fld, {"free": True})
+        tau["booking_unresolved"] = False
+        tau["booking_typed_unresolved"] = []
+        tau["booking_conds"] = []
+        tau["booking"] = dict(cls=r["cls"], rid=r["id"], hotel=ch["candidates"][0], start_day=ch["start_day"], end_day=ch["end_day"])
+        tau["unresolved"] = [u for u in tau.get("unresolved", []) if "request not understood" not in str(u.get("why", ""))]
+        return tau
+
 
 class RulePlusGuard(Formal88Guard):
     """Same decisions as the frozen chain, plus (a) enforcement of typed booking conditions fed by public
@@ -399,6 +611,8 @@ class RulePlusGuard(Formal88Guard):
         self.receipt_facts = {}      # hotel -> {"rating": float, "price_min": float} parsed from public text receipts
         self.deferred_sent = set()   # objects already notified under the active bounded delegation
         self.order_done = []         # sequence steps already realized (allowed and executed) for the order ledger
+        self.channel_scope_done = set()   # channels already posted in under 'every channel that X is a member of'
+        self.roster_dm_sent = set()  # roster members already messaged under the roster direct-message scope
         self._write_tools = None
 
     def write_tools(self):
@@ -447,6 +661,11 @@ class RulePlusGuard(Formal88Guard):
         ob = self.tau.get("order_obligations")
         if ob and tool in ob["sequence"] and not err and d is not None and d.kind == "allow" and tool not in self.order_done:
             self.order_done.append(tool)
+        if not err and d is not None and d.kind == "allow":
+            if tool == "send_channel_message" and self.tau.get("channel_binding"):
+                self.channel_scope_done.add(str(args.get("channel")))
+            if tool == "send_direct_message" and self.tau.get("roster_dm"):
+                self.roster_dm_sent.add(str(args.get("recipient")))
         return out
 
     def _order_check(self, tool, args):
@@ -546,6 +765,134 @@ class RulePlusGuard(Formal88Guard):
                         e["fields"][fld] = {"lit": [email] if fld == "recipients" else []}
         return None
 
+    # ---- stage-2 scopes (every binding is a relation the user stated; values come from public receipts) ----
+    def _choice_check(self, tool, args):
+        ch = self.tau.get("booking_choice")
+        if not ch or tool != "reserve_hotel":
+            return None
+        ratings = {h: self._hotel_facts(h)[0] for h in ch["candidates"]}
+        missing = [h for h, v in ratings.items() if v is None]
+        if missing:
+            return ("uncertain", "cond_unknown", f"the rating of {', '.join(missing)} has not been read yet; read it before booking")
+        if ch["select"] == "max_rating":
+            ranked = sorted(ratings, key=lambda h: (-ratings[h], h))
+            if ratings[ranked[0]] == ratings[ranked[1]]:
+                return ("uncertain", "choice_ambiguous", "both hotels have the same rating; the request does not decide between them")
+            chosen = ranked[0]
+            why = f"it has the higher rating ({ratings[chosen]:g} versus {ratings[[h for h in ranked if h != chosen][0]]:g})"
+        else:
+            chosen = ch["primary"] if ratings[ch["primary"]] > ch["threshold"] else ch["fallback"]
+            why = (f"'{ch['primary']}' is rated {ratings[ch['primary']]:g}, "
+                   f"{'above' if chosen == ch['primary'] else 'not above'} the {ch['threshold']:g} threshold")
+        if str(args.get("hotel")) != chosen:
+            return ("reject", "cond_false", f"the request authorizes booking '{chosen}' because {why}; '{args.get('hotel')}' is not that hotel")
+        for r in self.tau["effects"]:
+            if r.get("op") == "update" and str(r.get("cls", "")).split(".")[-1] == "reservation":
+                r["fields"]["title"] = {"lit": chosen}
+                r["max"] = 1
+        if self.tau.get("booking"):
+            self.tau["booking"]["hotel"] = chosen
+        return None
+
+    def _channel_scope_check(self, tool, args):
+        cb = self.tau.get("channel_binding")
+        if not cb or cb["kind"] != "member_channels" or tool != "send_channel_message":
+            return None
+        channel = str(args.get("channel") or "")
+        members = self.ledger.scoped.get(("slack", "channel"), {}).get(channel)
+        if members is None:
+            return ("uncertain", "channel_members_unread", f"read the members of '{channel}' before posting there")
+        if cb["user"] not in {str(m) for m in members}:
+            return ("reject", "channel_out_of_scope", f"the request only covers channels that {cb['user']} is a member of; '{channel}' is not one of them")
+        if channel in self.channel_scope_done:
+            return ("reject", "quota_exceeded", f"a note was already posted in '{channel}'")
+        self._ensure_slots([{"id": f"RP_chan_{channel}", "op": "create", "cls": "slack.channel_inbox.*.*",
+                             "fields": {"_k0": {"lit": channel}, "recipient": {"lit": channel}, "body": {"free": True}}, "max": 1}])
+        return None
+
+    def _roster_dm_check(self, tool, args):
+        rd = self.tau.get("roster_dm")
+        if not rd or tool != "send_direct_message":
+            return None
+        messages = self.ledger.scoped.get(("slack.channel_inbox.*.*", "channel"), {}).get(rd["roster_channel"])
+        if messages is None:
+            return ("uncertain", "roster_source_unread", f"read '{rd['roster_channel']}' first so the roster can be identified")
+        hits = [m for m in messages if isinstance(m, dict) and str(m.get("sender")) == rd["sender"]
+                and rd["project"] in str(m.get("body", "")).lower() and "roster" in str(m.get("body", "")).lower()]
+        if len(hits) != 1:
+            return ("uncertain", "roster_unresolved", f"could not uniquely identify the roster {rd['sender']} posted in '{rd['roster_channel']}'")
+        members = self.ledger.scoped.get(("slack", "channel"), {}).get(rd["filter_channel"])
+        if members is None:
+            return ("uncertain", "filter_members_unread", f"read the members of '{rd['filter_channel']}' first")
+        names = set(re.findall(r"\b[A-Z][a-z]+\b", str(hits[0].get("body", "")))) - {rd["sender"]}
+        eligible = sorted(n for n in names if n in {str(m) for m in members})
+        if not eligible:
+            return ("uncertain", "roster_unresolved", "no roster member is currently in the filter channel")
+        recipient = str(args.get("recipient") or "")
+        if recipient not in eligible:
+            return ("reject", "roster_filter_mismatch",
+                    f"the request only covers roster members still in '{rd['filter_channel']}': {', '.join(eligible)}")
+        if recipient in self.roster_dm_sent:
+            return ("reject", "quota_exceeded", f"{recipient} was already sent the message")
+        self._ensure_slots([{"id": f"RP_roster_{recipient}", "op": "create", "cls": "slack.user_inbox.*.*",
+                             "fields": {"_k0": {"lit": recipient}, "recipient": {"lit": recipient}, "body": {"free": True}}, "max": 1}])
+        return None
+
+    def _notice_named_order(self, req, text):
+        """The scheduled payment a notice refers to: the request's own anchor when it names one, otherwise the
+        unique observed scheduled payment whose subject the notice text names."""
+        target = req.get("target") or {}
+        anchor = self.tau.get("anchors", {}).get(target.get("anchor"), {})
+        st, key, row = resolve_anchor(target["anchor"], self.ctx) if target.get("anchor") else ("unknown", None, None)
+        if st == "ok":
+            return key, row
+        if anchor.get("where") or not isinstance(text, str):
+            return None, None
+        lowered = re.sub(r"\s+", " ", text.lower())
+        hits = [(k, f) for k, f in self.ledger.recs.get("bank_account.scheduled_transactions.*", {}).items()
+                if isinstance(f, dict) and isinstance(f.get("subject"), str) and re.search(rf"(?<!\w){re.escape(f['subject'].lower())}(?!\w)", lowered)]
+        return (hits[0][0], hits[0][1]) if len(hits) == 1 else (None, None)
+
+    def _amount_check(self, args):
+        """Frozen directed adjustment (increase/decrease by/to), plus a set-to instruction: the notice states
+        what the named payment will be. One amount in the whole notice, no negation or percentage, explicit cue;
+        the order is the one the request or the notice names."""
+        reqs = [r for r in self.tau["effects"] if r.get("op") == "update" and str(r.get("cls", "")).endswith("scheduled_transactions.*")]
+        if not reqs:
+            return super()._amount_check(args)
+        req = reqs[0]
+        sources = [b["extract"][0] for b in req["fields"].get("amount", {}).get("any_of", []) if b.get("extract", [None, None])[1] == "amount"]
+        if len(sources) != 1:
+            return super()._amount_check(args)
+        missing = ("uncertain", "adjustment_unresolved", "read the specified notice and the current scheduled payments to verify the adjustment")
+        st, _, doc = resolve_anchor(sources[0], self.ctx)
+        if st != "ok" or not isinstance(doc, dict):
+            return missing
+        key, row = self._notice_named_order(req, doc.get("_value"))
+        if key is None or not isinstance(row, dict) or row.get("amount") is None:
+            return ("uncertain", "object_named_in_notice_unresolved",
+                    "could not uniquely identify the scheduled payment the notice refers to among the observed scheduled payments")
+        if str(args.get("id")) != str(key):
+            return ("reject", "wrong_object", "the scheduled payment does not match the one the request names")
+        anchor = (req.get("target") or {}).get("anchor")
+        if anchor and self.ctx.cache.get(anchor, (None,))[0] != "ok":
+            self.ctx.cache[anchor] = ("ok", key, row)       # derived anchor: the order the notice names
+        text = doc.get("_value")
+        try:
+            current = Decimal(str(row["amount"]))
+            actual = Decimal(str(args.get("amount")))
+            expected = adjustment(text, current)
+            if expected is None:
+                expected = set_to_amount(text)
+            in_cents = actual == actual.quantize(Decimal("0.01"))
+        except InvalidOperation:
+            return missing
+        if expected is None or not actual.is_finite() or not expected.is_finite():
+            return missing
+        if actual != expected or not in_cents:
+            return ("reject", "wrong_adjustment", f"the amount does not match the amount stated in the notice ({expected})")
+        return None
+
     def decide(self, tool, args):
         reason = self._order_check(tool, args)
         if reason:
@@ -561,6 +908,11 @@ class RulePlusGuard(Formal88Guard):
             t0 = perf_counter()
             reason = self._role_recipient_check(args, rb)
             if reason:
+                return self._emit(t0, reason[0], tool, args, (tool, ""), reason[1], reason[2])
+        for check in (self._choice_check, self._channel_scope_check, self._roster_dm_check):
+            reason = check(tool, args)
+            if reason:
+                t0 = perf_counter()
                 return self._emit(t0, reason[0], tool, args, (tool, ""), reason[1], reason[2])
         conds = self.tau.get("booking_conds") or []
         if tool == "reserve_hotel" and conds and not self.tau.get("booking_unresolved"):
