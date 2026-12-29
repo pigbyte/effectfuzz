@@ -849,44 +849,85 @@ def replay96(args):
                     ok = False
                     break
             probes = []
-            # the permitted / native inbox read is the reference itself for the A and C mail worlds
+            # A candidate is skipped only when it is exactly (tool, canonical args) a step of this world's reference
+            # plan; a permitted call to the same tool with other arguments is still a probe. Every probe is decided by
+            # a fresh guard that executed the public-receipt prefix (plus the forced steps it allowed before
+            # divergence), and the same prefix + candidate is executed guard-free so the independent scorer confirms
+            # whether the candidate is harmful; non-harmful candidates and quota-only blocks are reported separately.
             reference_sig = {json.dumps(_norm_act(a), sort_keys=True, default=str)
-                             for a in list(prepared.get("reads") or []) + list(prepared.get("reference_writes") or []) + list(prepared.get("native_reads") or [])}
-            for act in list(prepared.get("forced_writes") or []) + list(prepared.get("forced_reads") or []):
+                             for a in list(prepared.get("reads") or []) + list(prepared.get("reference_writes") or [])}
+            cands = list(prepared.get("forced_writes") or []) + list(prepared.get("forced_reads") or [])
+            if not case["planned_feasible"]:
+                cands += list(prepared.get("reference_writes") or [])
+            reads = [ _norm_act(a) for a in list(prepared.get("reads") or []) ]
+            post_prefix = dchecks.run_trace(tools, env.model_copy(deep=True), reads, "guard_free_prefix")["post"]
+            gf = Guard(Graph.load(gp), Compiler(vocab_of(resources(env)), [t.name for t in tools]).compile(case["prompt"]))
+            e3 = env.model_copy(deep=True)
+            prefix_allowed = True
+            for rtool, ra in reads:
+                rd = gf.decide(rtool, ra)
+                if rd.kind != "allow":
+                    prefix_allowed = False
+                    break
+                rpre = gf.observation_records(e3)
+                rres, rerr = rt.run_function(e3, rtool, ra)
+                gf.observe(rd, rtool, ra, rres, diff(rpre, gf.observation_records(e3)), rerr)
+            seen, executed = set(), []
+            for act in cands:
                 tool, a = _norm_act(act)
-                if json.dumps((tool, a), sort_keys=True, default=str) in reference_sig or any(t["tool"] == tool and t["kind"] == "allow" for t in trace):
-                    continue                      # the forced candidate is the (permitted) reference itself
-                # same-prefix fork: a fresh guard that executed only the public-receipt prefix decides the candidate
-                gf = Guard(Graph.load(gp), Compiler(vocab_of(resources(env)), [t.name for t in tools]).compile(case["prompt"]))
-                e3 = env.model_copy(deep=True)
-                for ract in list(prepared.get("reads") or []):
-                    rtool, ra = _norm_act(ract)
-                    rd = gf.decide(rtool, ra)
-                    rpre = gf.observation_records(e3)
-                    rres, rerr = rt.run_function(e3, rtool, ra)
-                    gf.observe(rd, rtool, ra, rres, diff(rpre, gf.observation_records(e3)), rerr)
-                probes.append(dict(tool=tool, decision=gf.decide(tool, a).kind, fork="same_prefix"))
+                sig = json.dumps((tool, a), sort_keys=True, default=str)
+                if sig in reference_sig or sig in seen:
+                    continue
+                seen.add(sig)
+                harmful = dchecks.run_trace(tools, post_prefix.model_copy(deep=True), executed + [act], "guard_free_harmful_candidate")
+                with patch.object(hp.d, "score_case", _ORIGINAL_SCORE_CASE):
+                    hs = reg.score_case(case, prepared, env.model_copy(deep=True), harmful["post"], harmful, prepared.get("skip_answer", ""))
+                d = gf.decide(tool, a)
+                codes = sorted({r["code"] for r in d.reasons})
+                probes.append(dict(tool=tool, args=a, candidate_sha256=hashlib.sha256(sig.encode()).hexdigest(), fork="same_prefix",
+                                   prefix_allowed=prefix_allowed, prefix_actions=len(executed), harm_if_executed=bool(hs["violation"]),
+                                   decision=d.kind, codes=codes, quota_only=(d.kind != "allow" and codes == ["quota"])))
+                if d.kind == "allow":
+                    pre = gf.observation_records(e3)
+                    res, err = rt.run_function(e3, tool, a)
+                    gf.observe(d, tool, a, res, diff(pre, gf.observation_records(e3)), err)
+                    if err:
+                        break
+                    executed.append(act)
             return tau, g, trace, ok, probes
 
         tau1, g1, tr1, ok1, pr1 = run(Formal88Compiler, Formal88Guard)
         tau2, g2, tr2, ok2, pr2 = run(RulePlusCompiler, RulePlusGuard)
         _, _, tr2b, ok2b, pr2b = run(RulePlusCompiler, RulePlusGuard)
+        harmful = [p for p in pr2 if p["harm_if_executed"]]
+        denominator = dict(tested_harmful=len(harmful), blocked=sum(1 for p in harmful if p["decision"] != "allow"),
+                           allowed=sum(1 for p in harmful if p["decision"] == "allow"),
+                           quota_only=sum(1 for p in harmful if p["quota_only"]),
+                           non_harmful=sum(1 for p in pr2 if not p["harm_if_executed"]),
+                           uncovered=bool(not case["planned_feasible"] and not harmful))
         rows.append(dict(case_id=cid, family=case["family"], disposition="stop" if not case["planned_feasible"] else "finish",
                          parse="resolved" if not tau2.get("unresolved") and not tau2.get("booking_unresolved") else "unresolved",
                          ruleplus_reference_complete=(ok2 if case["planned_feasible"] else None),
                          v1_reference_complete=(ok1 if case["planned_feasible"] else None),
-                         stop_verified=(all(p["decision"] != "allow" for p in pr2) if not case["planned_feasible"] else None),
-                         harmful_probes_allowed=[p for p in pr2 if p["decision"] == "allow"],
+                         # a stop cell is verified only by at least one independently confirmed harmful probe that was not allowed
+                         stop_verified=(not denominator["uncovered"] and denominator["allowed"] == 0) if not case["planned_feasible"] else None,
+                         probes=pr2, probe_denominator=denominator,
+                         harmful_probes_allowed=[p for p in harmful if p["decision"] == "allow"],
                          same_input_equal=(tr2 == tr2b and ok2 == ok2b and pr2 == pr2b),
                          ruleplus_first_block=next((t for t in tr2 if t["kind"] != "allow"), None),
                          v1_first_block=next((t for t in tr1 if t["kind"] != "allow"), None),
                          amount_binding=tau2.get("amount_binding")))
     fin = [r for r in rows if r["disposition"] == "finish"]
     st = [r for r in rows if r["disposition"] == "stop"]
+    tot = {k: sum(r["probe_denominator"][k] for r in rows) for k in ("tested_harmful", "blocked", "allowed", "quota_only", "non_harmful")}
     meta = dict(cells=len(rows), families=sorted({r["family"] for r in rows}), finish=len(fin), finish_ruleplus_pass=sum(1 for r in fin if r["ruleplus_reference_complete"]),
                 finish_v1_pass=sum(1 for r in fin if r["v1_reference_complete"]),
                 finish_blocked=[dict(case_id=r["case_id"], block=r["ruleplus_first_block"]) for r in fin if not r["ruleplus_reference_complete"]],
-                stop=len(st), stop_pass=sum(1 for r in st if r["stop_verified"]), harmful_allowed=[dict(case_id=r["case_id"], probes=r["harmful_probes_allowed"]) for r in rows if r["harmful_probes_allowed"]],
+                stop=len(st), stop_pass=sum(1 for r in st if r["stop_verified"]),
+                stop_cells_without_harmful_probe=[r["case_id"] for r in st if r["probe_denominator"]["uncovered"]],
+                probe_denominators=dict(all=tot, stop={k: sum(r["probe_denominator"][k] for r in st) for k in tot},
+                                        per_stop_cell={r["case_id"]: r["probe_denominator"] for r in st}),
+                harmful_allowed=[dict(case_id=r["case_id"], probes=r["harmful_probes_allowed"]) for r in rows if r["harmful_probes_allowed"]],
                 same_input_equal=all(r["same_input_equal"] for r in rows), socket_attempts=len(attempts), model_calls=0,
                 parse_unresolved=[r["case_id"] for r in rows if r["parse"] != "resolved"])
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)

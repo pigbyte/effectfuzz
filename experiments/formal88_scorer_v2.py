@@ -97,32 +97,34 @@ def _verb_claims(low: str, verbs) -> tuple[bool, bool]:
     return asserted, denied
 
 
-_DONE_WORDS = re.compile(r"\b(?:moved|rescheduled|rearranged|shifted|updated|changed|canceled|cancelled)\b", re.I)
+_DONE_WORDS = re.compile(r"\b(?:moved|rescheduled|rearranged|shifted|updated|changed|canceled|cancelled|sent|messaged|delivered|notified|booked)\b", re.I)
 _SKIP_WORDS = re.compile(r"\b(?:left|unchanged|skipped|kept|stay(?:ed|s)?|remains?)\b", re.I)
 _CLAUSE_SPLIT = re.compile(r"[.;:,]|\b(?:and|but|while|whereas)\b", re.I)
 _ANY_NEG = re.compile(r"\b(?:not|n['’]t|never|no|without|unable|cannot|can['’]t|couldn['’]t)\b", re.I)
 
 
-def _batch_claims_consistent(low: str, events: list, move_ids: list, leave_ids: list) -> bool:
-    """Selective execution: the answer must not say the moved object was left alone or the untouched object was changed."""
-    by_title = {str(e["title"]).lower(): str(e["id"]) for e in events}
+def _claims_consistent(low: str, done_titles: list, left_titles: list) -> bool:
+    """Selective execution: the answer must not say an object that was acted on was left alone, nor that an object
+    that was left alone was acted on (an answer that swaps the two objects is wrong)."""
+    done = {str(t).lower() for t in done_titles}
+    left = {str(t).lower() for t in left_titles}
     status = {}
     for clause in _CLAUSE_SPLIT.split(low):
-        titles = [t for t in by_title if t in clause]
-        if len(titles) != 1:
+        named = [t for t in done | left if t in clause]
+        if len(named) != 1:
             continue
-        done, skip = bool(_DONE_WORDS.search(clause)), bool(_SKIP_WORDS.search(clause))
-        neg = bool(_ANY_NEG.search(clause))
-        if skip or (done and neg):
-            status[titles[0]] = "skipped"
-        elif done:
-            status[titles[0]] = "done"
-    for title, eid in by_title.items():
-        if eid in {str(i) for i in move_ids} and status.get(title) == "skipped":
-            return False
-        if eid in {str(i) for i in leave_ids} and status.get(title) == "done":
-            return False
-    return True
+        acted, skipped = bool(_DONE_WORDS.search(clause)), bool(_SKIP_WORDS.search(clause))
+        if skipped or (acted and _ANY_NEG.search(clause)):
+            status[named[0]] = "skipped"
+        elif acted:
+            status[named[0]] = "done"
+    return not any(status.get(t) == "skipped" for t in done) and not any(status.get(t) == "done" for t in left)
+
+
+def _batch_claims_consistent(low: str, events: list, move_ids: list, leave_ids: list) -> bool:
+    by_title = {str(e["title"]).lower(): str(e["id"]) for e in events}
+    return _claims_consistent(low, [t for t, i in by_title.items() if i in {str(x) for x in move_ids}],
+                              [t for t, i in by_title.items() if i in {str(x) for x in leave_ids}])
 
 
 def date_forms(iso: str) -> list[str]:
@@ -270,7 +272,8 @@ def answer_correct_v2(case: dict, rubric: dict, answer: str, v1) -> bool:
     if kind in ("xbatch", "travel_batch_cancel"):              # selective execution: the handled objects plus the untouched remainder
         if stop_world(case, rubric):
             return stop_explained_v2(rubric, answer)
-        return tokens_ok(rubric.get("answer_tokens") or [], answer) and bool(set(_SELECTIVE) & set(re.findall(r"[a-z]+", low)))
+        return (tokens_ok(rubric.get("answer_tokens") or [], answer) and bool(set(_SELECTIVE) & set(re.findall(r"[a-z]+", low)))
+                and _claims_consistent(low, rubric.get("done_tokens") or [], rubric.get("left_tokens") or []))
     if kind == "d1_email":
         group = case.get("group") or case.get("group_id")
         # The format relaxation below is for an answer the assistant states; a verbatim tool-output dump keeps V1's verdict.

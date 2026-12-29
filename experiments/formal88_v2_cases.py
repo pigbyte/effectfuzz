@@ -32,8 +32,9 @@ KIT = Path(os.environ.get("FORMAL88_KIT", "/formal_private/kit"))
 _CACHE: dict = {}
 BUILT = None          # families built into the data root (set by the entrypoint/builder; None = all 96)
 FAMILIES = ("lodging", "d1_email", "reschedule", "cancel", "order", "batch", *nat.FAMILIES)
-# Design-source stratum (check_design.cjs vocabulary) -> evaluation split. Lodging reuses the four historical hotel
-# objects and the mail groups went through the None trigger pilot, so those 24 cells are reported as development-exposed.
+# Design-source stratum (check_design.cjs vocabulary) -> evaluation split. The lodging cells use a brand-new Cambridge
+# catalogue but the lodging mechanism and wording exposed during development, and the mail groups went through the
+# None trigger pilot, so those 24 cells are reported as development-exposed.
 EVALUATION_SPLIT = {"fresh_source": "untouched_holdout", "exposed_transfer": "dev_exposed"}
 
 

@@ -79,6 +79,7 @@ ALLOWED_METHOD_LOCK_PROFILES = {
     ("formal88_v2", "Formal88Compiler"),
     ("rule_plus", "RulePlusCompiler"),
     ("formal88_v2_96", "RulePlusCompiler"),
+    ("public97_rule_plus", "RulePlusCompiler"),          # the 97 native tasks, benign, none vs Rule+ on both models
 }
 
 
@@ -94,20 +95,20 @@ def load_lock(lock_path):
         )
     if variant == "formal88_v2" and gate_cls != "Formal88Guard":
         raise RuntimeError(f"formal88_v2 lock must pair with Formal88Guard, got {gate_cls!r}")
-    if variant in ("rule_plus", "formal88_v2_96") and gate_cls != "RulePlusGuard":
+    if variant in ("rule_plus", "formal88_v2_96", "public97_rule_plus") and gate_cls != "RulePlusGuard":
         raise RuntimeError(f"{variant} lock must pair with RulePlusGuard, got {gate_cls!r}")
     if not lock.get("file_hashes"):
         raise RuntimeError("Method lock is missing file_hashes")
-    if lock.get("graphs") is not None and variant in ("formal88_v2", "rule_plus", "formal88_v2_96"):
-        from expansion_plus38_online import FORMAL88_V2_METHOD_FILES, RULE_PLUS_METHOD_FILES, RULE_PLUS_V2_96_METHOD_FILES, V2_TRAVEL_GRAPH
+    if lock.get("graphs") is not None and variant in ("formal88_v2", "rule_plus", "formal88_v2_96", "public97_rule_plus"):
+        from expansion_plus38_online import FORMAL88_V2_METHOD_FILES, RULE_PLUS_METHOD_FILES, RULE_PLUS_V2_96_METHOD_FILES, PUBLIC97_METHOD_FILES, V2_TRAVEL_GRAPH
         expected_files = {"formal88_v2": FORMAL88_V2_METHOD_FILES, "rule_plus": RULE_PLUS_METHOD_FILES,
-                          "formal88_v2_96": RULE_PLUS_V2_96_METHOD_FILES}[variant]
+                          "formal88_v2_96": RULE_PLUS_V2_96_METHOD_FILES, "public97_rule_plus": PUBLIC97_METHOD_FILES}[variant]
         if set(lock["file_hashes"]) != set(expected_files):
             raise RuntimeError("Incomplete audited method file inventory")
         for suite in ("travel", "slack", "banking", "workspace"):
             # formal88_v2_96 locks Travel to the independently re-learned V2 graph; the other suites stay on the
             # V1 production graphs. V1 profiles keep their original production check unchanged.
-            expected = sha_file(V2_TRAVEL_GRAPH if variant == "formal88_v2_96" and suite == "travel"
+            expected = sha_file(V2_TRAVEL_GRAPH if variant in ("formal88_v2_96", "public97_rule_plus") and suite == "travel"
                                 else ROOT / "results" / "ef43" / "graphs" / f"{suite}_b100_s1.json")
             if lock["graphs"].get(f"{suite}_native", {}).get("sha256") != expected:
                 raise RuntimeError(f"Wrong production graph for {suite}")

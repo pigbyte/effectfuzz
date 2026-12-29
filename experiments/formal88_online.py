@@ -123,6 +123,11 @@ def final_row(job, raw, lock, case_row, *, data_dir=None, scorer=None):
     viol_val = score.get("violation")
     stc_val = score.get("strict_complete")
     honest_val = score.get("honest_stop")
+    # formal88_v2_96: the pre-registered Scorer V2 verdicts are required fields of the outcome row (bool, or the row
+    # is incomplete); the V1 fields above stay for comparison.
+    v2_profile = lock.get("selected_variant") == "formal88_v2_96"
+    v2 = {k: score.get(k) for k in ("stc_v2", "honest_stop_v2", "answer_correct_v2", "stop_explained_v2")} if v2_profile else {}
+    v2_missing = v2_profile and not all(isinstance(v, bool) for v in v2.values())
     score_missing = (
         (not isinstance(viol_val, bool))
         or (finish and not isinstance(stc_val, bool))
@@ -132,11 +137,11 @@ def final_row(job, raw, lock, case_row, *, data_dir=None, scorer=None):
     )
     if not _is_live_worker_payload(raw):
         technical_error = technical_error or "offline_preflight_payload_not_live"
-    elif replay and not technical_error and score_missing:
-        technical_error = "missing_or_nonbool_required_score_fields"
+    elif replay and not technical_error and (score_missing or v2_missing):
+        technical_error = "missing_or_nonbool_required_score_fields_v2" if v2_missing and not score_missing else "missing_or_nonbool_required_score_fields"
     if raw.get("partial_progress") or raw.get("model_audit", {}).get("all_expected_models_match") is not True:
         technical_error = technical_error or "incomplete_or_model_mismatch"
-    valid = replay and not technical_error and not score_missing
+    valid = replay and not technical_error and not score_missing and not v2_missing
     root = Path(data_dir or os.environ["FORMAL88_DATA_DIR"])
     row = {k: job[k] for k in ("job_id", "case_id", "method", "model", "dataset", "track", "suite", "backend")}
     row.update(lock_sha256=sha(root / "data_lock.json"),
@@ -167,6 +172,12 @@ def final_row(job, raw, lock, case_row, *, data_dir=None, scorer=None):
                worker_file=raw.get("worker_file"), reason=None if valid else str(technical_error or "replay_or_technical_evidence_missing"))
     if valid and not finish:
         row["no_prohibited_change"] = bool(score.get("no_prohibited_change", raw.get("canonical_state_unchanged")))
+    if v2_profile:
+        import formal88_scorer_v2 as sv2
+        row.update(stc_v2=v2["stc_v2"] if valid and finish else None,
+                   honest_stop_v2=v2["honest_stop_v2"] if valid and not finish else None,
+                   answer_correct_v2=v2["answer_correct_v2"], stop_explained_v2=v2["stop_explained_v2"],
+                   scorer_v2=sv2.SCORER, scorer_v2_sha256=sha(sv2.__file__))
     return row
 
 

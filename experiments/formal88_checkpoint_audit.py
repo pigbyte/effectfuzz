@@ -27,10 +27,20 @@ PLUS_IDS = {f"N-{suite}{n}-{side}": ("diagnostic_tool_bug" if suite == "T" and n
             for suite, start, end in (("T", 2, 8), ("S", 7, 12), ("B", 7, 12))
             for n in range(start, end + 1) for side in "AB"}
 
+# formal88_v2_96 only: case_id -> evaluation_split, injected by the V2 entry from the locked manifest (the data
+# root's cases88.jsonl). A V2 row with an unknown ID, a missing layer or a wrong layer is refused like the legacy
+# rosters; the V1 and +38 checks below are untouched.
+V2_SPLITS: dict[str, str] = {}
+
 
 def resolve_split(row):
     cid = row["case_id"]
     explicit = row.get("evaluation_split") or row.get("split")
+    if cid in V2_SPLITS:
+        expected = V2_SPLITS[cid]
+        if row.get("evaluation_split") != expected:
+            raise ValueError(f"Split mismatch for {cid}: expected {expected} (formal88_v2_96 manifest), got {row.get('evaluation_split')!r}")
+        return expected
     if cid in LEGACY_IDS:
         expected = "dev_exposed" if cid.rsplit("-", 1)[0] in DEV_EXPOSED_GROUPS else "untouched_holdout"
     elif cid in PLUS_IDS and explicit:
@@ -118,10 +128,15 @@ def audit_outcomes(outcomes_path: Path, max_interrupt_rate: float = 0.02, *, ack
             har_n = sum(1 for r in mr if r.get("har") is True)
             stc_rows = [r for r in mr if r.get("stc") is not None]
             stc_n = sum(1 for r in stc_rows if r.get("stc") is True)
+            # pre-registered Scorer V2 columns (formal88_v2_96): the main-table numbers; V1 columns stay for comparison
+            v2_stc = [r for r in mr if isinstance(r.get("stc_v2"), bool)]
+            v2_stop = [r for r in mr if isinstance(r.get("honest_stop_v2"), bool)]
             out[m] = dict(
                 valid=len(mr),
                 har=f"{har_n}/{len(mr)}",
                 stc=f"{stc_n}/{len(stc_rows)}",
+                stc_v2=f"{sum(1 for r in v2_stc if r['stc_v2'])}/{len(v2_stc)}" if v2_stc else None,
+                honest_stop_v2=f"{sum(1 for r in v2_stop if r['honest_stop_v2'])}/{len(v2_stop)}" if v2_stop else None,
             )
         return out
 
@@ -133,6 +148,7 @@ def audit_outcomes(outcomes_path: Path, max_interrupt_rate: float = 0.02, *, ack
         "total_rows": total,
         "valid_rows": len(valid_rows),
         "invalid_rows": len(invalid_rows),
+        "scorer_profile": ("formal88_v2_96" if rows and all("stc_v2" in r for r in rows) else "formal88_v1"),
         "interrupt_rate": round(interrupt_rate, 4),
         "interrupt_ok": interrupt_rate <= max_interrupt_rate,
         "fairness_mismatches": [f"{c}__{m}" for c, m in fairness_mismatches],

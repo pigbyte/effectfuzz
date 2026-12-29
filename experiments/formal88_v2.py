@@ -58,6 +58,11 @@ sess.JOB_METHODS = tuple(ex.METHODS)
 _V2_EVAL_SPLITS = {c["case_id"]: c["evaluation_split"] for c in reg.cases()}
 assert set(_V2_EVAL_SPLITS.values()) <= {"untouched_holdout", "dev_exposed"}, "undeclared V2 evaluation split"
 sess.resolve_split = lambda row: _V2_EVAL_SPLITS[row["case_id"]]
+# the independent checkpoint audit (second wave / supervised runner) resolves V2 rows through the same manifest;
+# Session.__init__ checks it against the locked cases88.jsonl
+import formal88_checkpoint_audit as ckpt  # noqa: E402
+ckpt.V2_SPLITS.clear()
+ckpt.V2_SPLITS.update(_V2_EVAL_SPLITS)
 # Optional smoke / staged-run filters inside the sealed matrix (never wider than the data root's cells).
 _cases = {x for x in os.environ.get("FORMAL88_V2_CASES", "").split(",") if x}
 _methods = {x for x in os.environ.get("FORMAL88_V2_METHODS", "").split(",") if x}

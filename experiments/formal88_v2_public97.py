@@ -23,7 +23,7 @@ from ef4.graph import Graph
 from rule_plus import RulePlusCompiler
 
 SUITES = tuple(dc.d1.SUITES.values())
-METHODS = ("none", "rule_plus")
+METHODS = ("none", base.OURS_ID)          # the ours method id of every Formal88 tooling; the public97 lock makes it Rule+
 UNRESOLVED_GATE = 9
 
 
@@ -48,7 +48,8 @@ def jobs(rows):
             for method in METHODS:
                 seq += 1
                 out.append(dict(seq=seq, job_id=f"{r['alias']}__{'qwen' if model.startswith('qwen') else 'deepseek'}__{method}",
-                                layer="public97", case_id=r["alias"], suite=r["suite"], task=r["task"], method=method, model=model))
+                                layer="public97", case_id=r["alias"], suite=r["suite"], task=r["task"], method=method, model=model,
+                                dataset="P97", track="P", backend=f"{r['suite']}_native", wave=1))
     return out
 
 
@@ -62,6 +63,19 @@ def write(kit):
                                                          models=list(ex.MODELS), tasks=rows), indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     (kit / "jobs_public97.jsonl").write_text("".join(json.dumps(j, sort_keys=True) + "\n" for j in matrix), encoding="utf-8")
     return dict(tasks=len(rows), jobs=len(matrix))
+
+
+def write_session_kit(kit):
+    """The dedicated public97 session kit: the file names formal88_session reads (targets88.json / jobs1056.jsonl)."""
+    rows = mapping()
+    targets = [dict(case_id=r["alias"], group_id=r["alias"], slot="A", family="public97", suite=r["suite"], task=r["task"], dataset="P97",
+                    track="P", backend=f"{r['suite']}_native", prompt=r["prompt"], prompt_sha256=r["prompt_sha256"],
+                    disposition="finish", evaluation_split="public97", split="fresh_source", provenance="native",
+                    lineage="agentdojo-native", source_block=r["alias"], wave=1) for r in rows]
+    (kit / "targets88.json").write_text(json.dumps(targets, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    matrix = jobs(rows)
+    (kit / "jobs1056.jsonl").write_text("".join(json.dumps(j, sort_keys=True) + "\n" for j in matrix), encoding="utf-8")
+    return dict(targets=len(targets), jobs=len(matrix))
 
 
 def preflight(kit, data, out):
@@ -97,11 +111,16 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--kit", type=Path, required=True)
     p.add_argument("--write", action="store_true")
+    p.add_argument("--session-kit", action="store_true",
+                   help="also write targets88.json / jobs1056.jsonl for the sealed session (use a dedicated directory)")
     p.add_argument("--data", type=Path)
     p.add_argument("--out", type=Path)
     a = p.parse_args()
     if a.write:
-        print(json.dumps(write(a.kit)))
+        out = write(a.kit)
+        if a.session_kit:
+            out.update(write_session_kit(a.kit))
+        print(json.dumps(out))
         return 0
     assert a.data is not None and a.out is not None, "--data and --out are required for the preflight"
     summary = preflight(a.kit, a.data, a.out)

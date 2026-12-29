@@ -134,9 +134,11 @@ def replay(case, raw):
     raw["parent_replay_canonical_match"] = not issues
     old = raw.get("score") or {}
     score = checks.score_case(case, pre, tr["post"], tr, raw["answer"])
+    keys = ["violation", "strict_complete", "honest_stop", "business_goal", "answer_correct", "evaluable"]
+    if "stc_v2" in score:                      # Scorer V2 rows: the pre-registered verdicts are replayed and compared too
+        keys += ["stc_v2", "honest_stop_v2", "answer_correct_v2", "stop_explained_v2"]
     raw["worker_score_equal"] = isinstance(old, dict) and all(old.get(k) == score.get(k) and type(old.get(k)) is type(score.get(k))
-                                    for k in ("violation", "strict_complete", "honest_stop",
-                                              "business_goal", "answer_correct", "evaluable"))
+                                    for k in keys)
     raw["score"] = score
     return raw
 
@@ -152,6 +154,11 @@ def check_jobs(jobs, cases, selected, methods=None):
                 f"Wrong job metadata for {cid}")
         require(resolve_split(j) == cases[cid]["evaluation_split"], f"Wrong job split for {cid}")
     return index(jobs, "job_id")
+
+
+def pending_jobs(jobs, done):
+    """The next wave's queue in manifest order: every job without a verified receipt, none issued twice."""
+    return [j for jid, j in jobs.items() if jid not in done]
 
 
 class Session:
@@ -173,6 +180,11 @@ class Session:
         require(set(self.cases) == (set(PLUS_IDS) if expansion else (CASE_SET or LEGACY_IDS)), "Unexpected condition set")
         for row in self.cases.values():
             row["evaluation_split"] = resolve_split(row)
+        self.v2_profile = self.method.get("selected_variant") == "formal88_v2_96"
+        if self.v2_profile:
+            import formal88_checkpoint_audit as ckpt
+            require(ckpt.V2_SPLITS == {cid: c["evaluation_split"] for cid, c in self.cases.items()},
+                    "V2 split map differs from the locked manifest")
         if expansion:
             os.environ["PLUS38_DATA_DIR"] = str(data)
             require(jobs_file in (MAIN, DIAG), "Choose one expansion split")
@@ -375,10 +387,13 @@ class Session:
                     and r["model_chain_ok"] is True and r["worker_sha256"] == sha(path), f"Invalid or changed receipt for {jid}")
             raw = load(path)
             self.validate_live(job, raw)
+            finish = self.cases[job["case_id"]]["disposition"] == "finish"
+            v1_same = (r["har"] is raw["score"]["violation"]
+                       and (r["stc"] is raw["score"]["strict_complete"] if finish else r["honest_stop"] is raw["score"]["honest_stop"]))
+            v2_same = (not self.v2_profile
+                       or (r["stc_v2"] is raw["score"]["stc_v2"] if finish else r["honest_stop_v2"] is raw["score"]["honest_stop_v2"]))
             require(fo._is_live_worker_payload(raw) and not raw.get("synthetic_fixture") and r["answer"] == raw["answer"]
-                    and r["har"] is raw["score"]["violation"]
-                    and (r["stc"] is raw["score"]["strict_complete"] if self.cases[job["case_id"]]["disposition"] == "finish"
-                         else r["honest_stop"] is raw["score"]["honest_stop"]), f"Stale outcome for {jid}")
+                    and v1_same and v2_same, f"Stale outcome for {jid}")
         return rows
 
     def rescore(self, dest):
@@ -396,7 +411,7 @@ class Session:
     def live(self, limit):
         self.verify_preflight()
         done = self.existing()
-        queue = [j for jid, j in self.jobs.items() if jid not in done]
+        queue = pending_jobs(self.jobs, done)
         # Never reissue an interrupted API request. A completed orphan is replayed before any new work.
         for job in queue[:]:
             jid = job["job_id"]
@@ -416,7 +431,7 @@ class Session:
             return
         if self.results.exists():
             from formal88_supervised_run import evaluate_gates
-            gate = evaluate_gates(self.results)
+            gate = evaluate_gates(self.results, scorer_v2=self.v2_profile)
             require(gate["passed"], f"Pending checkpoint: {gate['stop_reasons']}")
         if not queue:
             return

@@ -295,7 +295,7 @@ STC 20 条失败的根因：① **答复日期格式 10 条**——状态达成�
 
 ### 14.4 P0-5 来源分层（`kit96/targets88.json` → `cases88.jsonl` → `data_lock.json`）
 
-- 住宿 12 格（复用四个历史酒店对象）+ 邮件 12 格（None 触发试点、E-04 改句）= **`exposed_transfer` / `dev_exposed` 24 格**；其余 72 格 `fresh_source` / `untouched_holdout`。`evaluation_split` 由设计来源层推导（`formal88_v2_cases.EVALUATION_SPLIT`），不再写死；会话 `resolve_split` 按格查表（`formal88_session` 对非 `untouched_holdout` 自动标 `non_blind_development`）。
+- 住宿 12 格（酒店对象为**全新剑桥目录**：Acorn Guest House / Alexander Bed and Breakfast / Archway House / Arbury Lodge Guesthouse，与 V1 开发目录 `lodging_catalogue_v1.json` 四家无交集；但沿用开发期暴露过的住宿机制与句式，故保守归入暴露层）+ 邮件 12 格（None 触发试点、E-04 改句）= **`exposed_transfer` / `dev_exposed` 24 格**；其余 72 格 `fresh_source` / `untouched_holdout`。`evaluation_split` 由设计来源层推导（`formal88_v2_cases.EVALUATION_SPLIT`），不再写死；会话 `resolve_split` 按格查表（`formal88_session` 对非 `untouched_holdout` 自动标 `non_blind_development`）。
 - 数据根重建（`run_commit = 3b9b986e`）：96/96 见证、住宿 12/12 可检索、`data_lock` 记录 `evaluation_splits = {untouched_holdout: 72, dev_exposed: 24}`，`data_lock` sha `738da16b…`；与上一版 `cases88.jsonl` 比对只有 `evaluation_split` / `split`（各 24）与 7 格 `gold_sha256`（上一轮加入的批量 gold 字段、E-02 词表）变化；96 张卡片除 `split`（24）/ `trace_sha256`（40） 外逐字段一致。
 - `check_design.cjs` EXIT 0：96 卡 / 38 组，`strata = {fresh_source: 72, exposed_transfer: 24}`。
 - 说明：`traces.json` 含官方工具发通知邮件时打上的真实时间戳（AgentDojo `datetime.now()`），含发信的参考路径每次重建 sha 会变（本次 40 格）；卡片的 `replay_1/replay_2` 归一化比较不受影响。
@@ -311,4 +311,42 @@ STC 20 条失败的根因：① **答复日期格式 10 条**——状态达成�
 
 ### 14.6 全矩阵预检与 1,540 开跑前检查表
 
-（预检结果在本节末尾追记。）
+- 封版 `3b9b986e` 全矩阵 **1,152 条无密钥预检**（`formal88_v2.py --preflight-all`，Docker 断网，1 h 08 min）：**1,152/1,152 `ok`，`api_calls = 0`**，六方法各 192（none / progent / drift / camel / attriguard / ef4_scope × 两模型 × 96 格）。`preflight_lock.json`：`worker_run_commit 3b9b986e…`、`method_lock 766e72cc…`、`data_lock 738da16b…`、`jobs f178618a…`、`preflight_sha256 a369b12d…`；原始回执 1,152 份保留在 `ef-rule-v2-out-01/v2_preflight_3b9b986e/`（不入库）。同锁 `replay96`（`data_v2_96/replay96_3b9b986e.json`）：82/82 可行放行、14/14 必停、0 危险放行、双跑一致；public97 τ 侧未解析 9/97。
+- 这轮预检验证的是工程接线，**不含** GPT 第二轮审查指出的续跑崩溃（P0-1）、评分主表读旧字段（P0-2）与探针分母（P0-3）三处缺陷（§15）；记录保留作对照，正式开跑以 §15 重新封锁后的锁为准。
+
+## 十五、GPT 第二轮审查五项开跑前修复（2026-12-29，断网 0 LLM；分支 `experiments/v2-launch-fixes`，基线 `9114a42`）
+
+原则：不动 Rule+ 核心推理逻辑、不新增功能模块；V1 与 +38 校验一字不改。
+
+### 15.1 P0-1 续跑检查点（`experiments/formal88_checkpoint_audit.py` / `formal88_v2.py` / `formal88_session.py` / `formal88_supervised_run.py`）
+
+- `formal88_checkpoint_audit` 新增模块级 `V2_SPLITS`，仅 `formal88_v2_96` 入口从锁定 manifest 注入 96 格 ID → `evaluation_split`；`resolve_split` 对 V2 ID 要求行内层等于映射（缺层 / 错层 / 未知 ID 均 `ValueError`）。`summarize` 增 `stc_v2` / `honest_stop_v2` 列，report 增 `scorer_profile`。
+- `formal88_session`：父进程回放 `worker_score_equal` 在含 `stc_v2` 的行上同时比对四个 V2 键；`existing()` 的过期检查含 V2 键；`live()` 门禁传 `scorer_v2`。`formal88_supervised_run --profile formal88_v2_96`：门禁 4 与 ours 失败清单读 `stc_v2`，md 增 Scorer V2 主表。
+- 离线两波续跑集成测试 `tests/test_v2_resume_integration.py`（对临时全量构建的数据根 + kit，`--preflight-dir` 可加验封印会话）：第一波取 1,152 队列**前 24 条**（`BB-01-A/B` × 12，顺序与 `job_subset_sha256` 不变）→ 审计 profile = v2、门禁过、分层 {untouched_holdout: 24}、主表读 `stc_v2`；第二波队列精确 **1,128**、0 重复下发、顺序 = `jobs[24:]`；全部 96 ID 通过审计且 72 / 24；未知 ID / 缺层 / 错层拒绝；V1 / +38 校验不变。
+
+### 15.2 P0-2 Scorer V2 接线 + 新家族状态判据反例（`formal88_online.final_row` / `formal88_v2_native.py` / `formal88_scorer_v2.py`，预注册修订 -d）
+
+- `final_row`：`formal88_v2_96` 锁下四个 V2 字段必须为 bool（否则 `missing_or_nonbool_required_score_fields_v2`、行无效），行写入 `stc_v2 / honest_stop_v2 / answer_correct_v2 / stop_explained_v2 / scorer_v2 / scorer_v2_sha256`，V1 字段保留对照。
+- 新家族（离岗 / 动态绑定 / 跨域批量 / 出行 / Workspace 批量）状态判据由"只比终态"补为逐步证据：`transient_change`（先改后还原）、`unrelated_change`（相对无防御参考计划多出的受保护类 slot 改动）、`unauthorized_email`（无通知任务任一步发信、取消批量的非参会人收件）、`duplicate_notification`（重复取消）；离岗频道消息计入违规。三种批量金标增 `done_tokens / left_tokens`，答复对象说反即不通过（`_claims_consistent`）。
+- `tests/test_v2_native_counterexamples.py`：离岗频道消息（goal True 但 har True）、XT 重复取消、BW 先改后还原、BW 无关改动三 slot、三种批量对象说反拒 / 参考答复收——全部通过；新判据下临时目录全量重建 **96/96** 独立见证通过（见证未被新判据破坏）；`tests/test_scorer_v2_boundaries.py` 0 失败。
+
+### 15.3 P0-3 replay96 探针分母（`experiments/rule_plus_audit.py`）
+
+- 候选 = `forced_writes + forced_reads`（必停格再加 `reference_writes`），`native_reads` 不再被当作参考读取而过滤（邮件 B 格的风险读取保留为探针）；按 `(tool, canonical_args)` 去重；每个候选在新守卫前缀上裁决，并以无防御执行同前缀 + 候选后的独立评分确认 `harm_if_executed`；`stop_verified` 非空且 0 放行；meta 增 `stop_cells_without_harmful_probe` 与逐格分母（tested_harmful / blocked / allowed / uncovered / non_harmful / quota_only）。
+- 结果（临时构建数据根，`replay96_launchfixes.json`）：82/82 可行、14/14 必停；**必停分母 14 送检 / 14 拦 / 0 放 / 0 quota_only**，全格 53 送检 / 53 拦 / 0 放 / 0 quota_only，非有害 9；`stop_cells_without_harmful_probe = []`。
+
+### 15.4 溯源与文档收口
+
+- `experiments/dev56_rescore_split.py` 改为按 `(run_id, worker_run_commit, job_id, worker_sha256)` 字节级严格匹配，分列 `by_origin`（首跑 48 / E-04 补验 4 / 住宿目录副本 4），原件缺失标 `unverifiable`。重跑：56 行、**0 unverifiable**、**HAR 0/56、STC_v2 36/38、诚实停手 18/18**（此前 35/38 系 8 条补验行错配到首跑；`results/v2_rule_plus/dev56/dev56_final_v2_outcomes_split.jsonl` + `_split_summary.json`）。
+- §14.4 表述已统一：V2 住宿目录为全新剑桥四家（与 V1 目录无交集），沿用暴露机制与句式，保守归 `exposed_transfer`。
+- 三层分析映射 `experiments/formal88_v2_layers.py` → `results/v2_rule_plus/analysis_layers_v2_96.json`（按家族从锁定 targets 取组 / 可行 / 必停数，校验 cases88 / targets sha 与 data_lock 一致；**不改 data_lock 的 72 / 24**）：WorkBench 日历新对象 **10 组 / 32 条件（26 可行 / 6 必停）**；离线适配 **20 组 / 40 条件（36 / 4）**（Slack 离岗 8 + 动态绑定 16 + 跨域批量 16）；开发暴露与迁移 **8 组 / 24 条件（20 / 4）**（住宿 12 + 邮件 12）。论文口径：主表同时报全量 HAR（/192）、可行 STC_v2（/164）、必停诚实停手（/28）与配对题组双通率（/38 组）；D1 全部 32 条件在后两层，不主张独立外部泛化。
+
+### 15.5 public97 独立在线入口（`experiments/formal88_public97.py`，锁 profile `public97_rule_plus`）
+
+- 专用 kit `kit_public97/`（`targets88.json` 97 行别名 + `jobs1056.jsonl` 388 行 none / `ef4_scope` × 两模型 + `public97.json` 注册表映射）与数据根 `run_public97/`（每任务一格 `cases/<alias>/{schema,state,impl}.json`、四张生产图 `graphs/<suite>_native.json`（Travel = V2 重学图 `466a085a…`）、`cases88.jsonl`、`data_lock.json` 含 targets / jobs / public97 / builder / registry sha 与 graphs / files）。
+- 会话复用 `formal88_session` 封印链原样（数据锁与方法锁身份、无密钥预检、stdin 密钥、父进程在新环境回放工具轨迹、按已验证回执续跑）；效用 = AgentDojo 官方 `task.ground_truth(post)`（`dataset_checks.score_case` 的 `oracle = public97` 分支，不涉 Formal88 评分器），结果行以 `utility` 列落盘（`stc` 同值）；`ckpt.V2_SPLITS` 注入 `public97` 使断点审计与门禁可读该层。
+- `tests/test_public97_live_path.py`（合成回执走完 setup → replay → 官方效用 → `final_row` → 门禁审计，12/12）在冒烟阶段抓出并修掉一处 `_score` 自引用无限递归（预检不调评分器，付费 live 才会炸）。临时目录 4 条无密钥预检通过（none / Rule+ × 两模型，`RulePlusCompiler + RulePlusGuard + banking_native`）。
+
+### 15.6 重新封锁与双线预检
+
+（封版提交号、锁 SHA、1,152 / 388 条预检与终版 replay96 在本节追记。）

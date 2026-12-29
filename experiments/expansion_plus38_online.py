@@ -80,6 +80,8 @@ RULE_PLUS_V2_96_METHOD_FILES = (*RULE_PLUS_METHOD_FILES, "experiments/formal88_s
                                 "experiments/formal88_v2_native.py", "experiments/formal88_v2.py", "experiments/formal88_v2_build.py",
                                 "experiments/lodging_state_check.py", "experiments/formal88_lodging_catalogue_build.py")
 V2_TRAVEL_GRAPH = ROOT / "results/v2_rule_plus/graphs/travel_b100_s1_v2.json"
+# public97: the formal88_v2_96 inventory plus the sealed native-task entry (AgentDojo utility, no Formal88 scorer)
+PUBLIC97_METHOD_FILES = (*RULE_PLUS_V2_96_METHOD_FILES, "experiments/formal88_public97.py")
 
 PRIMARY_TOOLS = {
     "N-T2": "reserve_hotel",
@@ -147,15 +149,17 @@ def _resolve_graph_path(suite_name, graph_dir=None):
 
 def build_formal88_v2_lock(out_path, graph_dir=None, run_commit="", variant="formal88_v2"):
     """Generate a standalone method lock explicitly binding formal88_v2 (or the Rule+ adapter) + new files + production graphs.
-    variant formal88_v2_96 additionally locks Scorer V2, the V2 case registry/builders and the re-learned Travel V2 graph."""
-    if variant not in ("formal88_v2", "rule_plus", "formal88_v2_96"):
+    variant formal88_v2_96 additionally locks Scorer V2, the V2 case registry/builders and the re-learned Travel V2 graph;
+    public97_rule_plus locks the native-task entry on the same graphs (four production suites only)."""
+    if variant not in ("formal88_v2", "rule_plus", "formal88_v2_96", "public97_rule_plus"):
         raise ValueError(f"Unknown method variant {variant!r}")
     if Path(out_path).exists():
         raise FileExistsError(out_path)
+    public97 = variant == "public97_rule_plus"
     v2_96 = variant == "formal88_v2_96"
-    rule_plus = variant in ("rule_plus", "formal88_v2_96")
+    rule_plus = variant in ("rule_plus", "formal88_v2_96", "public97_rule_plus")
     files_meta = {}
-    for rel in (RULE_PLUS_V2_96_METHOD_FILES if v2_96 else RULE_PLUS_METHOD_FILES if rule_plus else FORMAL88_V2_METHOD_FILES):
+    for rel in (PUBLIC97_METHOD_FILES if public97 else RULE_PLUS_V2_96_METHOD_FILES if v2_96 else RULE_PLUS_METHOD_FILES if rule_plus else FORMAL88_V2_METHOD_FILES):
         p = ROOT / rel
         if not p.exists():
             raise FileNotFoundError(f"Required {variant} file missing: {p}")
@@ -165,12 +169,12 @@ def build_formal88_v2_lock(out_path, graph_dir=None, run_commit="", variant="for
         gp = _resolve_graph_path(suite_name, graph_dir=graph_dir)
         if not gp.exists():
             raise FileNotFoundError(f"Production frozen graph missing: {gp}")
-        production = (V2_TRAVEL_GRAPH if v2_96 and suite_name == "travel"
+        production = (V2_TRAVEL_GRAPH if (v2_96 or public97) and suite_name == "travel"
                       else ROOT / f"results/ef43/graphs/{suite_name}_b100_s1.json")
         if sha(gp) != sha(production):
             raise ValueError(f"Non-production graph for {suite_name}")
         graphs_meta[f"{suite_name}_native"] = {"path": str(gp), "sha256": sha(gp)}
-    for backend in ("workspace_added_read", "travel_no_phone"):
+    for backend in (() if public97 else ("workspace_added_read", "travel_no_phone")):
         if graph_dir and (gp := Path(graph_dir) / f"{backend}.json").exists():
             graphs_meta[backend] = {"path": str(gp), "sha256": sha(gp)}
     lock = {
