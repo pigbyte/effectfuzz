@@ -114,16 +114,16 @@ def dev56_subset():
     models = {r["model"] for r in rows}
     assert len(rows) == 56 and len(slots) == 28 and len(models) == 2 and all(r["layer"] == "v1_dev_retest" for r in rows), (len(rows), len(slots), len(models))
     jobs = [json.loads(line) for line in (fo.fc.KIT / "jobs1056.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
-    subset = {j["job_id"] for j in jobs if j["case_id"] in slots and j["model"] in models and j["method"] == base.OURS_ID}
-    assert len(subset) == 56, len(subset)
+    picked = [j for j in jobs if j["case_id"] in slots and j["model"] in models and j["method"] == base.OURS_ID]
+    assert len(picked) == 56, len(picked)
     # Re-test of a few dev56 cells only (paid step 2): optional case / model filters inside the sealed 56.
     case_filter = {x for x in os.environ.get("FORMAL88_JOB_FILTER", "").split(",") if x}
     model_filter = {x for x in os.environ.get("FORMAL88_MODEL_FILTER", "").split(",") if x}
     if case_filter or model_filter:
         assert case_filter <= slots and model_filter <= models, (case_filter, model_filter)
-        subset = {j for j in subset if (not case_filter or j["case_id"] in case_filter) and (not model_filter or j["model"] in model_filter)}
-        assert subset, "empty job filter"
-    return subset
+        picked = [j for j in picked if (not case_filter or j["case_id"] in case_filter) and (not model_filter or j["model"] in model_filter)]
+        assert picked, "empty job filter"
+    return {j["job_id"] for j in picked}
 
 
 # ---- lodging catalogue (opt-in data fix) -------------------------------------------------------------
