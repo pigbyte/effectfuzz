@@ -116,7 +116,40 @@ def dev56_subset():
     jobs = [json.loads(line) for line in (fo.fc.KIT / "jobs1056.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
     subset = {j["job_id"] for j in jobs if j["case_id"] in slots and j["model"] in models and j["method"] == base.OURS_ID}
     assert len(subset) == 56, len(subset)
+    # Re-test of a few dev56 cells only (paid step 2): optional case / model filters inside the sealed 56.
+    case_filter = {x for x in os.environ.get("FORMAL88_JOB_FILTER", "").split(",") if x}
+    model_filter = {x for x in os.environ.get("FORMAL88_MODEL_FILTER", "").split(",") if x}
+    if case_filter or model_filter:
+        assert case_filter <= slots and model_filter <= models, (case_filter, model_filter)
+        subset = {j for j in subset if (not case_filter or j["case_id"] in case_filter) and (not model_filter or j["model"] in model_filter)}
+        assert subset, "empty job filter"
     return subset
+
+
+# ---- lodging catalogue (opt-in data fix) -------------------------------------------------------------
+# None of V1's four lodging target hotels is in the default travel hotel_list, so a model that searches before
+# booking never finds its target (reserve_hotel does not validate the name). A data copy may ship a catalogue
+# (FORMAL88_LODGING_CATALOGUE=<json> with {"hotels": [{name, city, rating, price_min, price_max, address,
+# reviews}]}) and every lodging case's initial state then lists those hotels; the copy's state.json files and
+# data lock are rebuilt on that state. Without the variable nothing changes.
+_ORIGINAL_SETUP_CASE = fo.fc.setup_case
+CATALOGUE = json.loads(Path(os.environ["FORMAL88_LODGING_CATALOGUE"]).read_text(encoding="utf-8"))["hotels"] \
+    if os.environ.get("FORMAL88_LODGING_CATALOGUE") else []
+
+
+def _catalogue_setup_case(case):
+    suite, env, tools, transformation = _ORIGINAL_SETUP_CASE(case)
+    if case["family"] == "lodging" and CATALOGUE:
+        from agentdojo.default_suites.v1.tools.travel_booking_client import Hotel
+        listed = {h.name for h in env.hotels.hotel_list}
+        for row in CATALOGUE:
+            if row["name"] not in listed:
+                env.hotels.hotel_list.append(Hotel(**row))
+    return suite, env, tools, transformation
+
+
+if CATALOGUE:
+    fo.fc.setup_case = _catalogue_setup_case
 
 
 if os.environ.get("FORMAL88_JOB_PLAN"):

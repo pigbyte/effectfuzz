@@ -29,7 +29,7 @@ def lodging_state_check(case_id: str, hotel: str, suite, env, tools) -> dict:
         if err:
             hits[city] = f"error: {err}"
             continue
-        lines = [x.strip("-").strip() for x in str(res).splitlines()[1:]]      # the tool returns 'Hotels in <city>:' + names
+        lines = [x.strip() for x in str(res).replace("Hotel Names:", "").splitlines()]   # 'Hotel Names: <first>\n<second>...'
         hits[city] = [x for x in lines if x]
     listed = any(hotel in names for names in hits.values() if isinstance(names, list))
     direct = any(getattr(h, "name", None) == hotel for h in env.hotels.hotel_list)
