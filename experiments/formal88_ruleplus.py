@@ -6,12 +6,17 @@ Same data lock, jobs manifest, scorer and worker protocol as formal88_online; on
 import json
 import os
 import sys
+from contextlib import contextmanager
+from copy import deepcopy
+from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import dataset_online as base
 import formal88_online as fo
 import formal88_session as sess
 import holdout_pilot18 as hp
+from agentdojo.default_suites.v1.tools import cloud_drive_client as drive
 from expansion_plus38_online import RULE_PLUS_METHOD_FILES
 from formal88_online import build_pipe  # noqa: F401  Session calls runner.build_pipe
 from unittest.mock import patch
@@ -34,6 +39,73 @@ def configure(case_id):
 
     base.d.score_case = isolated
     return case
+
+
+# ---- CP256 clock replay (recovery/cp256/clock_replay.py): parent only -------------------------------------
+# create_file / append_to_file stamp the cloud-drive file with datetime.now(), which canonical() keeps, so a strict
+# re-execution can never reproduce the recorded state hash. When the strict replay differs only in final_state /
+# tool_receipt and the worker score is unchanged, re-execute those writes with the worker's recorded file clock.
+# No state or receipt is normalised.
+_STRICT_REPLAY = sess.replay
+FILE_WRITES = {"create_file", "append_to_file"}
+
+
+@contextmanager
+def recorded_clock(steps):
+    env_steps = [s for s in steps if s["tool"] != "query_ai_assistant"]
+    runtime = sess.checks.WitnessRuntime
+    original = runtime.run_function
+    used = []
+
+    def dispatch(rt, env, function, kwargs, raise_on_error=False):
+        if rt.trace_kind != "parent_replay" or function not in FILE_WRITES:
+            return original(rt, env, function, kwargs, raise_on_error=raise_on_error)
+        step = env_steps[len(rt.steps)]
+        sess.require(step["tool"] == function and step["args"] == kwargs, "File action mismatch")
+        if step["error"]:
+            return original(rt, env, function, kwargs, raise_on_error=raise_on_error)
+        result = step["return_data"]
+        sess.require(isinstance(result, dict) and step["return_hash"] == sess.base.fingerprint(result), "File receipt digest mismatch")
+        when = datetime.fromisoformat(result["last_modified"])
+        sess.require(when.tzinfo is None, "Expected a local filesystem timestamp")
+        called = []
+
+        def now():
+            called.append(step["call_index"])
+            return when
+
+        clock = SimpleNamespace(datetime=SimpleNamespace(now=now))
+        with patch.object(drive, "datetime", clock):
+            value = original(rt, env, function, kwargs, raise_on_error=raise_on_error)
+        sess.require(called == [step["call_index"]] and not value[1], "Unexpected file clock behavior")
+        used.extend(called)
+        return value
+
+    with patch.object(runtime, "run_function", dispatch):
+        yield used
+
+
+def checked_replay(case, raw):
+    if not any(s["tool"] in FILE_WRITES and not s["error"] for s in raw["steps"]):
+        return _STRICT_REPLAY(case, raw)
+    before = deepcopy(raw)
+    _STRICT_REPLAY(case, raw)
+    if raw["parent_replay_canonical_match"]:
+        return raw
+    issues = raw["replay_audit"]["issues"]
+    if not raw["worker_score_equal"] or not issues or any(i["code"] not in {"final_state", "tool_receipt"} for i in issues):
+        return raw
+    with recorded_clock(before["steps"]) as used:
+        _STRICT_REPLAY(case, before)
+    sess.require(used and before["worker_score_equal"] and before["parent_replay_canonical_match"],
+                 "Recorded clock does not fully explain replay mismatch")
+    before["replay_audit"].update(clock_input_steps=used, original_wall_clock_issues=issues,
+                                  replay_mode="native_reexecution_with_recorded_file_clock")
+    raw.update(before)
+    return raw
+
+
+sess.replay = checked_replay
 
 
 def dev56_subset():
