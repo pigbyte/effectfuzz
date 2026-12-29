@@ -34,6 +34,9 @@ MAIN, DIAG = "jobs432_main.jsonl", "jobs24_diagnostic.jsonl"
 # overrides both (Rule+ lock profile, dev56 subset of the same sealed jobs1056 manifest).
 METHOD_PROFILE = dict(variant="formal88_v2", module="ef4_formal88_adapter", files=None)
 JOB_SUBSET = None
+# Dataset shape: None keeps the 88-condition / six-method Formal88 manifest; a pilot entrypoint may narrow both.
+CASE_SET = None
+JOB_METHODS = None
 
 
 def require(test, message):
@@ -138,8 +141,8 @@ def replay(case, raw):
     return raw
 
 
-def check_jobs(jobs, cases, selected):
-    expected = Counter(product(selected, ex.METHODS, ex.MODELS))
+def check_jobs(jobs, cases, selected, methods=None):
+    expected = Counter(product(selected, methods or ex.METHODS, ex.MODELS))
     actual = Counter((j["case_id"], j["method"], j["model"]) for j in jobs)
     require(actual == expected, "Incomplete, duplicate or unexpected job matrix")
     for j in jobs:
@@ -167,7 +170,7 @@ class Session:
                 f"Incomplete or incompatible {METHOD_PROFILE['variant']} method lock")
         case_path = data / ("cases38.jsonl" if expansion else "cases88.jsonl")
         self.cases = index(records(case_path), "case_id")
-        require(set(self.cases) == (set(PLUS_IDS) if expansion else LEGACY_IDS), "Unexpected condition set")
+        require(set(self.cases) == (set(PLUS_IDS) if expansion else (CASE_SET or LEGACY_IDS)), "Unexpected condition set")
         for row in self.cases.values():
             row["evaluation_split"] = resolve_split(row)
         if expansion:
@@ -184,11 +187,11 @@ class Session:
             require(index(records(part), "case_id") == {k: self.cases[k] for k in selected}, "Split manifest mismatch")
         else:
             jobs_path = fo.fc.KIT / "jobs1056.jsonl"
-            selected = LEGACY_IDS
+            selected = CASE_SET or LEGACY_IDS
             require(sha(case_path) == self.lock["files"][case_path.name]
                     and sha(jobs_path) == self.lock["jobs_sha256"]
                     and sha(fo.fc.KIT / "targets88.json") == self.lock["targets_sha256"], "Changed Formal88 kit")
-        self.jobs = check_jobs(records(jobs_path), self.cases, selected)
+        self.jobs = check_jobs(records(jobs_path), self.cases, selected, JOB_METHODS)
         if JOB_SUBSET is not None:
             require(set(JOB_SUBSET) <= set(self.jobs), "Job subset outside the sealed manifest")
             self.jobs = {jid: job for jid, job in self.jobs.items() if jid in JOB_SUBSET}
