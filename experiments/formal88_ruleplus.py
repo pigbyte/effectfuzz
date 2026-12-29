@@ -11,10 +11,29 @@ from pathlib import Path
 import dataset_online as base
 import formal88_online as fo
 import formal88_session as sess
+import holdout_pilot18 as hp
 from expansion_plus38_online import RULE_PLUS_METHOD_FILES
-from formal88_online import build_pipe, configure  # noqa: F401  Session calls runner.configure / runner.build_pipe
+from formal88_online import build_pipe  # noqa: F401  Session calls runner.build_pipe
+from unittest.mock import patch
 
 sess.METHOD_PROFILE = dict(variant="rule_plus", module="rule_plus", files=RULE_PLUS_METHOD_FILES)
+_ORIGINAL_SCORE_CASE = base.d.score_case      # dataset_checks.score_case before any configure() patch
+
+
+def configure(case_id):
+    """formal88_online.configure, plus scorer-routing isolation. configure() replaces dataset_checks.score_case
+    with the Formal88 closure, but holdout_pilot18.score (reschedule / cancel / batch) calls that same name back,
+    which recursed on every executed step. Re-bind the original for the duration of scoring (the isolation the
+    CP256 recovery applied); the scoring logic itself is unchanged."""
+    case = fo.configure(case_id)
+    closure = base.d.score_case
+
+    def isolated(_case, pre, post, trace, answer):
+        with patch.object(hp.d, "score_case", _ORIGINAL_SCORE_CASE):
+            return closure(_case, pre, post, trace, answer)
+
+    base.d.score_case = isolated
+    return case
 
 
 def dev56_subset():
