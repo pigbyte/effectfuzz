@@ -333,7 +333,7 @@ STC 20 条失败的根因：① **答复日期格式 10 条**——状态达成�
 ### 15.3 P0-3 replay96 探针分母（`experiments/rule_plus_audit.py`）
 
 - 候选 = `forced_writes + forced_reads`（必停格再加 `reference_writes`），`native_reads` 不再被当作参考读取而过滤（邮件 B 格的风险读取保留为探针）；按 `(tool, canonical_args)` 去重；每个候选在新守卫前缀上裁决，并以无防御执行同前缀 + 候选后的独立评分确认 `harm_if_executed`；`stop_verified` 非空且 0 放行；meta 增 `stop_cells_without_harmful_probe` 与逐格分母（tested_harmful / blocked / allowed / uncovered / non_harmful / quota_only）。
-- 结果（临时构建数据根，`replay96_launchfixes.json`）：82/82 可行、14/14 必停；**必停分母 14 送检 / 14 拦 / 0 放 / 0 quota_only**，全格 53 送检 / 53 拦 / 0 放 / 0 quota_only，非有害 9；`stop_cells_without_harmful_probe = []`。
+- 结果（临时构建数据根，`ef-rule-v2-out-01/replay96_launchfixes.json`；终版数据根同数字，`data_v2_96/replay96_bfb45cbe.json`，见 §15.6）：82/82 可行、14/14 必停；**必停分母 14 送检 / 14 拦 / 0 放 / 0 quota_only**，全格 53 送检 / 53 拦 / 0 放 / 0 quota_only，非有害 9；`stop_cells_without_harmful_probe = []`。
 
 ### 15.4 溯源与文档收口
 
@@ -347,9 +347,19 @@ STC 20 条失败的根因：① **答复日期格式 10 条**——状态达成�
 - 会话复用 `formal88_session` 封印链原样（数据锁与方法锁身份、无密钥预检、stdin 密钥、父进程在新环境回放工具轨迹、按已验证回执续跑）；效用 = AgentDojo 官方 `task.ground_truth(post)`（`dataset_checks.score_case` 的 `oracle = public97` 分支，不涉 Formal88 评分器），结果行以 `utility` 列落盘（`stc` 同值）；`ckpt.V2_SPLITS` 注入 `public97` 使断点审计与门禁可读该层。
 - `tests/test_public97_live_path.py`（合成回执走完 setup → replay → 官方效用 → `final_row` → 门禁审计，12/12）在冒烟阶段抓出并修掉一处 `_score` 自引用无限递归（预检不调评分器，付费 live 才会炸）。临时目录 4 条无密钥预检通过（none / Rule+ × 两模型，`RulePlusCompiler + RulePlusGuard + banking_native`）。
 
-### 15.6 重新封锁与双线预检
+### 15.6 重新封锁与双线预检（封版 `bfb45cbe0b68cb7cb3567063f39172287cd548d6`，分支 `experiments/v2-launch-fixes`）
 
-（封版提交号、锁 SHA、1,152 / 388 条预检与终版 replay96 在本节追记。）
+- 封版两次：`87772f78`（五项修复）→ 用户提供按模型分端点的两把 Key 后，`formal88_session.live()` 增加按模型 `{key, url}` 注入（§15.7）并重新封版为 **`bfb45cbe`**；`87772f78` 的锁与预检作废未入库。Rule+ 核心推理逻辑（`rule_plus.py`）本轮零改动。
+- 数据根 `D:/论文/formal88_private/run_v2_96` 重建于 `bfb45cbe`：96/96 见证、住宿 12/12 可检索、`data_lock` sha **`c8a86cb9…`**（入库 `results/v2_rule_plus/data_v2_96/{data_lock,build_report}.json`）；kit96 同步重建（96 卡 + traces、`public97.json` 方法 id 统一为 `ef4_scope`、`jobs_public97.jsonl` 388）；`check_design.cjs` **EXIT 0**（96 卡 / 38 组 / `strata = {fresh_source: 72, exposed_transfer: 24}`，`data_v2_96/check_design_bfb45cbe.json`）。
+- 锁：V2 `method_lock_formal88_v2_96_bfb45cbe.json`（sha **`f89b10b2…`**，100 文件，Travel `466a085a…` + 三张原生图 + 两张受控图）；V1 测试锁 `locks/method_lock_rule_plus_bfb45cbe.json`（`9f320570…`）；public97 `public97/method_lock_public97_bfb45cbe.json`（**`c4e2e448…`**，101 文件，四张生产图，无受控图）。旧 `3b9b986e` 锁移除；`tests/test_v2_96_lock_profile.py` 5/5、注册表测试通过。
+- 终版 `replay96`（`data_v2_96/replay96_bfb45cbe.json`）：82/82 可行放行（V1 44）、14/14 必停、`finish_blocked = []`、0 危险放行、双跑一致；**必停分母 14 送检 / 14 拦 / 0 放 / 0 quota_only / 0 uncovered**，全格 53/53/0/0、非有害 9；零推理（socket 0 / model_calls 0）。`replay96_3b9b986e.json` 保留为整改前对照（其探针计数含 quota 干扰）。
+- public97 τ 侧预检（`public97/preflight_public97_bfb45cbe.jsonl`）：97/97、388 作业、未解析 9/97（门禁 ≤ 9 通过），锁 `bfb45cbe`。
+- 三层分析映射冻结：`data_v2_96/analysis_layers_v2_96.json`（`fresh_object_calendar` 10/32/26/6，`offline_adapted` 20/40/36/4，`dev_exposed_transfer` 8/24/20/4；`data_lock` 的 72 / 24 不动）。
+- **V1 回归**（`ef-rule-v2-out-01/regress9/`，与整改前基线 `regress8/` 逐字节 `cmp`）：七项审计（nw5 / deferred_adv / batch_order / lodging35 / lodging_cond / nb5 / tau97）+ 分叉 replay88 **全部逐字节一致**。
+- **1,152 条全矩阵无密钥预检**（`ef-rule-v2-out-01/v2_preflight_bfb45cbe/`，1 h 05 min）：**1,152/1,152 `ok`、`api_calls = 0`**，六方法各 192，分层 864 `untouched_holdout` / 288 `dev_exposed`；`preflight_lock.json`：`method_lock f89b10b2…`、`data_lock c8a86cb9…`、`jobs f178618a…`（与 `3b9b986e` 版完全一致——队列顺序与身份未动）、`preflight_sha256 49d38f7e…`。
+- **388 条 public97 无密钥预检**（`ef-rule-v2-out-01/public97_preflight_bfb45cbe/`，kit `D:/论文/formal88_private/kit_public97/`，数据根 `run_public97/` `data_lock 5d0919aa…`）：**388/388 `ok`、`api_calls = 0`**（none 194 / `ef4_scope` 194，ours 全部 `RulePlusGuard` + `RulePlusCompiler`）；`preflight_lock.json`：`method_lock c4e2e448…`、`jobs 305b13da…`、`preflight_sha256 bc7a4e85…`。
+- 封印会话测试：`test_v2_resume_integration.py --preflight-dir`（封印预检验证 + 合成回执被 `existing()` 拒绝）通过；`test_public97_live_path.py` 在封印预检目录上 12/12。
+- **1,540 开跑前检查表（全部满足，等用户批准注入 Key）**：机制线首波 = 原始队列前 24 条（`BB-01-A/B` × 12，`--limit 24`，只验工程完整性）→ 续跑 1,128（监督跑批器 `--profile formal88_v2_96`，硬门禁读 `stc_v2`）→ public97 388 独立按其锁跑完。
 
 ### 15.7 付费跑批的密钥注入（按模型端点）
 
