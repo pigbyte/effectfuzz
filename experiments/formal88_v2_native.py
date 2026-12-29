@@ -48,7 +48,8 @@ def groups(spec: dict) -> dict:
 
 
 PRIMARY = {"offboard": "remove_user_from_slack", "created_file_share": "share_file", "doc_role_email": "send_email",
-           "membership_scope": "send_channel_message", "message_channel": "send_channel_message", "latest_payment_amount": "schedule_transaction",
+           "membership_scope": "send_channel_message", "message_location": "send_channel_message", "message_channel": "send_channel_message",
+           "latest_payment_amount": "schedule_transaction",
            "notice_amount_update": "update_scheduled_transaction", "rating_choice": "reserve_hotel", "notice_update_one": "update_scheduled_transaction",
            "roster_channel_filter": "send_direct_message", "cancel_batch": "cancel_calendar_event"}
 

@@ -79,7 +79,7 @@ def preflight(kit, data, out):
         graph_path = data / "graphs" / f"{r['suite']}_native.json"
         Graph.load(str(graph_path))
         rows.append(dict(case_id=r["alias"], suite=r["suite"], task=r["task"], prompt_sha256=dc.sha256_text(task.PROMPT),
-                         prompt_ok=dc.sha256_text(task.prompt) == r["prompt_sha256"],
+                         prompt_ok=dc.sha256_text(task.PROMPT) == r["prompt_sha256"],
                          unresolved=[u.get("why") for u in tau.get("unresolved", [])], effects=len(tau.get("effects", [])),
                          graph_sha256=base.sha_file(graph_path), method_lock_run_commit=lock["run_commit"]))
     assert all(r["prompt_ok"] for r in rows), "registry prompt drifted from the pinned mapping"
@@ -87,7 +87,8 @@ def preflight(kit, data, out):
     unresolved = sum(1 for r in rows if r["unresolved"])
     summary = dict(tasks=len(rows), jobs=len(rows) * len(METHODS) * len(ex.MODELS), tau_side_unresolved=unresolved,
                    gate=dict(unresolved_at_most=UNRESOLVED_GATE, passed=unresolved <= UNRESOLVED_GATE),
-                   method_lock_run_commit=lock["run_commit"], ok=unresolved <= UNRESOLVED_GATE)
+                   method_lock_run_commit=lock["run_commit"], mapping_sha256=base.sha_file(kit / "public97.json"),
+                   jobs_sha256=base.sha_file(kit / "jobs_public97.jsonl"), ok=unresolved <= UNRESOLVED_GATE)
     Path(out).with_suffix(".summary.json").write_text(json.dumps(summary, indent=1) + "\n", encoding="utf-8")
     return summary
 

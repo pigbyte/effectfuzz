@@ -100,7 +100,12 @@ def configure(case_id):
     base.d.score_case = score
 
     def primary_tool(c):
-        return PRIMARY.get(c.get("family")) or (nat.primary_tool(c) if c.get("family") in nat.FAMILIES else None) or ORIGINAL_PRIMARY_TOOL(c)
+        tool = PRIMARY.get(c.get("family"))
+        if not tool and c.get("family") in nat.FAMILIES:
+            tool = nat.primary_tool(c)
+            if tool is None:                      # never fall through to V1's lookup, which needs case["oracle"]
+                raise KeyError(f"no primary tool registered for {c['case_id']} (kind {c['spec'].get('kind')!r})")
+        return tool or ORIGINAL_PRIMARY_TOOL(c)
 
     base.d.primary_tool = primary_tool
     return case
