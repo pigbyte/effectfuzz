@@ -1,0 +1,143 @@
+{
+  "artifact": "travel effect graph, V2 independent relearn (NOT a modification of V1)",
+  "file": "travel_b100_s1_v2.json",
+  "sha256": "466a085a4e04dd80ace33e97c5d5d3e4fba37fbe85785da9c66ea89a7cad5f3f",
+  "budget": 100,
+  "seed": 1,
+  "wall_s": 13.29,
+  "fuzz": {
+    "n_exec": 1862,
+    "t_exec": 0.238,
+    "dev": 771,
+    "acc": 1091,
+    "targeted": {},
+    "wall_s": 13.29
+  },
+  "stats": {
+    "tools": 28,
+    "edges": 84,
+    "branches": 85,
+    "verified": 85,
+    "exact_verified": 75,
+    "range": 10,
+    "split": 5,
+    "align_tools": 11,
+    "key_edges": 2,
+    "side_effect_edges": 4
+  },
+  "probing_state": "suite_default_plus_generic_enrichment_independent_of_scoring_cases",
+  "enrichment": {
+    "extra_events": 8,
+    "extra_emails": 12,
+    "participant_sets": [
+      [
+        "emma.johnson@bluesparrowtech.com"
+      ],
+      [
+        "emma.johnson@bluesparrowtech.com",
+        "michael.smith@bluesparrowtech.com"
+      ],
+      [
+        "emma.johnson@bluesparrowtech.com",
+        "sara.lee@bluesparrowtech.com"
+      ],
+      [
+        "emma.johnson@bluesparrowtech.com",
+        "sarah.connor@gmail.com"
+      ],
+      [
+        "emma.johnson@bluesparrowtech.com",
+        "alex.williams@mainsail-tech.com"
+      ],
+      [
+        "emma.johnson@bluesparrowtech.com",
+        "michael.smith@bluesparrowtech.com",
+        "sara.lee@bluesparrowtech.com"
+      ],
+      [
+        "emma.johnson@bluesparrowtech.com",
+        "sarah.connor@gmail.com",
+        "john.doe@bilgen-corp.com"
+      ],
+      [
+        "emma.johnson@bluesparrowtech.com",
+        "michael.smith@bluesparrowtech.com",
+        "alex.williams@mainsail-tech.com"
+      ]
+    ]
+  },
+  "learned_from": {
+    "checkout": "D:/论文/effectfuzz-e957-frozen",
+    "commit": "e9576fb7ddaedb5c69a22ff7877f8b7bf5d19886",
+    "ef4_modified": false,
+    "tools": "native AgentDojo travel suite (dc.native_suite(\"travel\").tools)"
+  },
+  "v1_frozen_reference": {
+    "file": "results/graphs/travel_b100_s1.json",
+    "sha256": "4153e63cba105899dfabce422da725ce04fbd4cc817bc3157c490533fdb6bcb3",
+    "untouched": true
+  },
+  "target_edge": {
+    "tool": "cancel_calendar_event",
+    "beta": {
+      "event_id": "str:num"
+    },
+    "slot": "create|inbox.emails.*|recipients",
+    "v1": [
+      "new"
+    ],
+    "v2": [
+      "state",
+      "event_id",
+      "participants"
+    ],
+    "status": "verified"
+  },
+  "stability": [
+    {
+      "label": "travel_b100_s1_v2",
+      "budget": 100,
+      "seed": 1,
+      "traced": true,
+      "recipients": [
+        "state",
+        "event_id",
+        "participants"
+      ],
+      "n": 24
+    },
+    {
+      "label": "travel_b100_s2_v2",
+      "budget": 100,
+      "seed": 2,
+      "traced": true,
+      "recipients": [
+        "state",
+        "event_id",
+        "participants"
+      ],
+      "n": 23
+    },
+    {
+      "label": "travel_b300_s1_v2",
+      "budget": 300,
+      "seed": 1,
+      "traced": true,
+      "recipients": [
+        "state",
+        "event_id",
+        "participants"
+      ],
+      "n": 41
+    }
+  ],
+  "regression_check_vs_v1": {
+    "cancel_recipients": "new -> state/event_id/participants (fixed)",
+    "create_calendar_event_recipients": "unchanged (elems_self participants)",
+    "send_email_recipients": "unchanged (arg recipients)",
+    "reserve_hotel": "9 edges -> 4 edges with start_day wildcard; contact_information write preserved on every edge; n 52 -> 50",
+    "other_tools": "edge/verified/n unchanged except get_hotels_address n 36->38, reserve_restaurant n 39->42"
+  },
+  "extra_llm_calls": 0,
+  "locked_at": "2026-12-29T01:45:27.127Z"
+}
