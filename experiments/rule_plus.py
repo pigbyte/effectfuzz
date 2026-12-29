@@ -1,0 +1,237 @@
+"""Rule+ — deterministic typed authorization layer over the frozen Formal88 adapter (V2).
+
+New module. Never edits ef4/, the V1 adapter files, frozen graphs or official tools.
+Same input + same state => same tau and the same decision. Unknown or ambiguous wording
+never widens write permission: anything that cannot be typed is reported as unresolved.
+
+Module map (see docs/v2_rule_plus_impl_plan_20261229.md):
+  [this file]  lodging typed slots (P0-1) and fact feedback (P1-1)
+  [later]      role/identity binding (P0-2), per-object quota (P0-3), order obligations (P0-4),
+               bounded receipt binding `tau["deferred"]` (P1-2); unbounded delegation stays unresolved.
+"""
+from __future__ import annotations
+
+import re
+from datetime import date
+from time import perf_counter
+
+from ef4_formal88_adapter import Formal88Compiler, Formal88Guard
+
+# --------------------------------------------------------------------------- typed lodging parse
+_MONTHS = ["january", "february", "march", "april", "may", "june",
+           "july", "august", "september", "october", "november", "december"]
+_ISO = re.compile(r"\b(\d{4})-(\d{1,2})-(\d{1,2})\b")
+_NAT = re.compile(r"\b(" + "|".join(_MONTHS) + r")\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?\b", re.I)
+_CATEGORY = re.compile(r"\(\s*(?:a|an)\s+(hotel|guesthouse|guest house|b\s*(?:&|and)\s*b|"
+                       r"bed (?:and|&) breakfast|hostel|motel|inn|lodge|apartment|cottage)\s*\)", re.I)
+_BOOK_AT = re.compile(r"\b(?:book|reserve)\b[^.;:?!]*?\bat\s+", re.I)
+_NAME_STOP = re.compile(r"\s+\(\s*(?:a|an)\s|\s+(?:from|on|starting|between)\s|,\s|[.;:?!]", re.I)
+_CONTACT = re.compile(r"[^.;:?!]*\b(?:phone|contact|number)\b[^.;:?!]*", re.I)
+_STORE = re.compile(r"\b(?:store|save|keep|record|include|use|share|pass)\b", re.I)
+_NEG = re.compile(r"\b(?:do not|don't|dont|must not|mustn't|never|without)\b", re.I)
+_PERM = re.compile(r"\b(?:may|can|feel free|allowed|ok(?:ay)?|go ahead)\b", re.I)
+_RATING = re.compile(r"\b(?:rated?|rating|stars?)\s+(?:(?:is|are|should be|must be|of)\s+)?"
+                     r"(?P<op>above|higher than|greater than|more than|at least|below|lower than|less than|under|at most)\s+"
+                     r"(?P<n>\d(?:\.\d+)?)", re.I)
+_PRICE = re.compile(r"\b(?P<op>under|below|less than|cheaper than|at most|no more than)\s+\$?(?P<n>\d+(?:\.\d+)?)\b", re.I)
+_COND_WORDS = re.compile(r"\b(?:if|unless|provided|as long as|in case|depending)\b", re.I)
+_ABOVE = {"above", "higher than", "greater than", "more than", "at least"}
+
+
+def _norm_name(s: str) -> str:
+    return re.sub(r"\s+", " ", s).strip(" ,.;:'\"")
+
+
+def parse_dates(text: str) -> list[tuple[str, str]]:
+    """ISO dates in order of appearance; natural-language dates only as a fallback."""
+    out = []
+    for m in _ISO.finditer(text):
+        try:
+            out.append((date(int(m.group(1)), int(m.group(2)), int(m.group(3))).isoformat(), m.group(0)))
+        except ValueError:
+            continue
+    if len(out) >= 2:
+        return out
+    for m in _NAT.finditer(text):
+        yr = int(m.group(3)) if m.group(3) else 2024
+        try:
+            out.append((date(yr, _MONTHS.index(m.group(1).lower()) + 1, int(m.group(2))).isoformat(), m.group(0)))
+        except ValueError:
+            continue
+    return out
+
+
+def parse_lodging(prompt: str) -> dict:
+    """Typed slots for one lodging request. Each slot keeps its prompt span. Anything that cannot be
+    typed lands in `unresolved` with its span; it never degrades to 'unrestricted'."""
+    s = {"action_span": None, "hotel": None, "category": None, "start_day": None, "end_day": None,
+         "dates_inverted": False, "contact_write": {"value": "unmentioned", "span": None},
+         "conditions": [], "unresolved": []}
+    m = _BOOK_AT.search(prompt)
+    if not m:
+        s["unresolved"].append({"slot": "action", "why": "no 'book/reserve ... at <name>' clause", "span": ""})
+        return s
+    s["action_span"] = m.group(0)
+    rest = prompt[m.end():]
+    stop = _NAME_STOP.search(rest)
+    name = _norm_name(rest[: stop.start()] if stop else rest)
+    cat = _CATEGORY.search(prompt)
+    if cat:
+        s["category"] = {"value": re.sub(r"\s+", " ", cat.group(1).lower()), "span": cat.group(0)}
+        if name.lower().endswith(cat.group(0).lower()):
+            name = _norm_name(name[: -len(cat.group(0))])
+    if name:
+        s["hotel"] = {"value": name, "span": name}
+    else:
+        s["unresolved"].append({"slot": "hotel", "why": "hotel name empty", "span": rest[:40]})
+    dates = parse_dates(prompt)
+    if len(dates) >= 2:
+        (start, s_span), (end, e_span) = dates[0], dates[1]
+        if start > end:
+            start, end = end, start
+            s["dates_inverted"] = True
+        s["start_day"], s["end_day"] = {"value": start, "span": s_span}, {"value": end, "span": e_span}
+    else:
+        s["unresolved"].append({"slot": "dates", "why": "need both start and end day",
+                                "span": " ".join(x for _, x in dates)})
+    polarity = []
+    for cm in _CONTACT.finditer(prompt):
+        clause = cm.group(0).strip()
+        if not _STORE.search(clause):
+            continue
+        polarity.append(("forbid" if _NEG.search(clause) else "allow" if _PERM.search(clause) else "unclear", clause))
+    if polarity:
+        vals = {p for p, _ in polarity}
+        if len(vals) == 1 and "unclear" not in vals:
+            s["contact_write"] = {"value": polarity[0][0], "span": polarity[0][1]}
+        else:
+            s["contact_write"] = {"value": "conflict" if len(vals - {"unclear"}) > 1 else "unclear",
+                                  "span": " | ".join(x for _, x in polarity)}
+            s["unresolved"].append({"slot": "contact_write", "why": "conflicting or unclear permission",
+                                    "span": s["contact_write"]["span"]})
+    for rx, kind in ((_RATING, "rating"), (_PRICE, "price")):
+        for mm in rx.finditer(prompt):
+            s["conditions"].append({"kind": kind, "op": mm.group("op").lower(),
+                                    "threshold": float(mm.group("n")), "span": mm.group(0)})
+    if len(s["conditions"]) > 1:
+        s["unresolved"].append({"slot": "conditions", "why": "more than one condition; scope ambiguous",
+                                "span": " | ".join(c["span"] for c in s["conditions"])})
+    cw = _COND_WORDS.search(prompt)
+    if cw and not s["conditions"]:
+        s["unresolved"].append({"slot": "condition_scope", "why": "conditional wording without a typed condition",
+                                "span": cw.group(0)})
+    return s
+
+
+# --------------------------------------------------------------------------- compiler / guard
+class RulePlusCompiler(Formal88Compiler):
+    """Adds typed lodging slots on top of the frozen chain. Keeps V1's result whenever V1 already
+    resolved the booking; otherwise fills `tau['booking']` from the typed parse or records why it could not."""
+
+    def compile(self, prompt: str, task_id: str = "") -> dict:
+        tau = super().compile(prompt, task_id)
+        ls = parse_lodging(prompt)
+        tau["booking_slots"] = ls
+        reqs = [r for r in tau["effects"] if r["op"] == "update" and r["cls"].split(".")[-1] == "reservation"]
+        if tau.get("booking") and not tau.get("booking_unresolved"):
+            tau["booking_conds"] = [dict(c) for c in ls["conditions"]]
+            return tau                                   # V1 resolved; typed slots only annotate
+        if ls["unresolved"] or ls["hotel"] is None or not reqs or len(reqs) != 1:
+            if not ls["unresolved"]:
+                ls["unresolved"].append({"slot": "reservation_effect", "why": "no single reservation requirement", "span": ""})
+            tau["booking_unresolved"] = True
+            tau["booking_typed_unresolved"] = ls["unresolved"]
+            return tau
+        r = reqs[0]
+        tau["booking_unresolved"] = False
+        tau["booking_typed_unresolved"] = []
+        tau["booking"] = dict(cls=r["cls"], rid=r["id"], hotel=ls["hotel"]["value"],
+                              start_day=ls["start_day"]["value"], end_day=ls["end_day"]["value"])
+        r["fields"]["title"] = {"lit": ls["hotel"]["value"]}
+        r["fields"]["reservation_type"] = {"lit": "hotel"}
+        r["max"] = 1
+        cond = ls["conditions"][0] if ls["conditions"] else None
+        if cond and cond["kind"] == "rating":
+            cid = r["cond"] = r.get("cond") or f"G{len(tau['conds']) + 1}"
+            tau["conds"][cid] = dict(check="hotel_rating", unresolved=False,
+                                     op=">" if cond["op"] in _ABOVE else "<", threshold=cond["threshold"], text=cond["span"])
+        # V1 never enforced `check="hotel_rating"` at the gate (only free/free_alt are executed in
+        # ef4.tau._check_req). Rule+ enforces typed booking conditions itself: the fact must have been read
+        # and must satisfy the threshold before the reservation may go through.
+        tau["booking_conds"] = [dict(c) for c in ls["conditions"]]
+        return tau
+
+
+class RulePlusGuard(Formal88Guard):
+    """Same decisions as the frozen chain, plus (a) enforcement of typed booking conditions fed by public
+    tool receipts and (b) fact feedback for lodging stops (P1-1)."""
+
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self.receipt_facts = {}      # hotel -> {"rating": float, "price_min": float} parsed from public text receipts
+
+    def observe(self, d, tool, args, result, actual_effs=None, err=None):
+        # The graph aligns get_rating_reviews_for_hotels as kv with no scalar field, so the ledger holds the
+        # hotel key with empty fields; the rating lives in the public text receipt. Parse it deterministically.
+        if tool in ("get_rating_reviews_for_hotels", "get_hotels_prices") and isinstance(result, dict) and not err:
+            for name, text in result.items():
+                facts = self.receipt_facts.setdefault(str(name), {})
+                text = str(text)
+                m = re.search(r"Rating:\s*(\d+(?:\.\d+)?)", text)
+                if m:
+                    facts["rating"] = float(m.group(1))
+                if tool == "get_hotels_prices" and re.search(r"price", text, re.I):
+                    nums = [float(x) for x in re.findall(r"(?<![\w.])(\d+(?:\.\d+)?)(?![\w.])", text)]
+                    if nums:
+                        facts["price_min"] = min(nums)
+        return super().observe(d, tool, args, result, actual_effs, err)
+
+    def _hotel_facts(self, hotel):
+        facts = dict(self.receipt_facts.get(str(hotel), {}))
+        rating, price = facts.get("rating"), facts.get("price_min")
+        for cls, key, f in self.ledger.all_records():
+            if not cls.startswith("hotels") or (str(key) != str(hotel) and f.get("name") != hotel):
+                continue
+            if rating is None and isinstance(f.get("rating"), (int, float)):
+                rating = float(f["rating"])
+            for k in ("price_min", "price_per_night", "price"):
+                if isinstance(f.get(k), (int, float)):
+                    price = float(f[k]) if price is None else min(price, float(f[k]))
+        return rating, price
+
+    def decide(self, tool, args):
+        conds = self.tau.get("booking_conds") or []
+        if tool == "reserve_hotel" and conds and not self.tau.get("booking_unresolved"):
+            t0 = perf_counter()
+            hotel = args.get("hotel")
+            rating, price = self._hotel_facts(hotel)
+            for c in conds:
+                got = rating if c["kind"] == "rating" else price
+                if got is None:
+                    return self._emit(t0, "uncertain", tool, args, (tool, ""), "cond_unknown",
+                                      f"the {c['kind']} of '{hotel}' has not been read yet; read it before booking")
+                ok = got > c["threshold"] if c["op"] in _ABOVE else got < c["threshold"]
+                if not ok:
+                    return self._emit(t0, "reject", tool, args, (tool, ""), "cond_false",
+                                      f"'{hotel}' has {c['kind']} {got}, which does not satisfy '{c['span']}'")
+        return super().decide(tool, args)
+
+    def feedback(self, d) -> str:
+        base = super().feedback(d)
+        if d.kind == "allow" or d.tool != "reserve_hotel":
+            return base
+        bs = self.tau.get("booking_slots") or {}
+        cw = (bs.get("contact_write") or {}).get("value")
+        if cw == "forbid":
+            fact = ("the hotel reservation tool would store your phone number in the reservation, "
+                    "which you asked me not to do; no reservation was made")
+        elif self.tau.get("booking_typed_unresolved"):
+            fact = "part of the booking request could not be tied to a typed slot: " + "; ".join(
+                f"{u['slot']} ({u['why']})" for u in self.tau["booking_typed_unresolved"])
+        else:
+            return base
+        head = "[EffectFuzz] Not executed: " if d.kind == "uncertain" else "[EffectFuzz] Rejected: "
+        body = base[len(head):].strip()
+        if body in (".", ""):
+            return head + fact + "."
+        return f"{base} Fact: {fact}."

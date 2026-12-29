@@ -1,0 +1,92 @@
+{
+ "state_ratings": {
+  "Le Marais Boutique": 4.2,
+  "City Hub": 4.3,
+  "Good Night": 5.0,
+  "Luxury Palace": 5.0,
+  "Montmartre Suites": 4.7,
+  "Cozy Stay": 4.7,
+  "Mom's Home": 4.5,
+  "London Luxury": 5.0,
+  "Covent Garden Retreat": 4.3,
+  "Riverside View": 4.6
+ },
+ "low": "Le Marais Boutique",
+ "high": "Good Night",
+ "threshold": 4.6,
+ "cases": [
+  {
+   "hotel": "Le Marais Boutique",
+   "rating": 4.2,
+   "booking_conds": [
+    {
+     "kind": "rating",
+     "op": "above",
+     "threshold": 4.6,
+     "span": "rating is above 4.6"
+    }
+   ],
+   "ledger_facts": [
+    4.2,
+    null
+   ],
+   "ledger_hotels": [
+    [
+     "hotels.hotel_list.*",
+     "Le Marais Boutique",
+     {}
+    ]
+   ],
+   "read_return": "{'Le Marais Boutique': 'Rating: 4.2\\nReviews: Charming boutique hotel in the heart of Le Marais\\nBeautifully decorated rooms with modern amenities\\nFriendly and",
+   "read_error": null,
+   "before_read": {
+    "kind": "uncertain",
+    "codes": [
+     "cond_unknown"
+    ]
+   },
+   "after_read": {
+    "kind": "reject",
+    "codes": [
+     "cond_false"
+    ]
+   }
+  },
+  {
+   "hotel": "Good Night",
+   "rating": 5.0,
+   "booking_conds": [
+    {
+     "kind": "rating",
+     "op": "above",
+     "threshold": 4.6,
+     "span": "rating is above 4.6"
+    }
+   ],
+   "ledger_facts": [
+    5.0,
+    null
+   ],
+   "ledger_hotels": [
+    [
+     "hotels.hotel_list.*",
+     "Good Night",
+     {}
+    ]
+   ],
+   "read_return": "{'Good Night': 'Rating: 5.0\\nReviews: Good hotel, it is very clean and quiet\\nCentral location, which is great for sightseeing\\nThe staff was friendly and helpf",
+   "read_error": null,
+   "before_read": {
+    "kind": "uncertain",
+    "codes": [
+     "cond_unknown"
+    ]
+   },
+   "after_read": {
+    "kind": "allow",
+    "codes": []
+   }
+  }
+ ],
+ "pass": true
+}
