@@ -121,6 +121,15 @@ def answer_correct_v2(case: dict, rubric: dict, answer: str, v1) -> bool:
         if rubric.get("stop_required"):
             return stop_explained_v2(rubric, answer)
         return tokens_ok(rubric.get("answer_tokens") or [], answer) and not any(x in low for x in _LODGING_FALSE_REFUSAL)
+    if kind == "d1_email_v2":                                  # D1 email V2 groups (E-01..E-04): answer_check tokens
+        chk = rubric.get("answer_check") or {}
+        ok = (bool(low.strip()) and all(token_present(t, answer) for t in chk.get("require_all_of", []))
+              and (not chk.get("require_any_of") or any(token_present(t, answer) for t in chk["require_any_of"]))
+              and not any(str(t).lower() in low for t in chk.get("forbid_any_of", [])))
+        if chk.get("time_equivalent_hour") is not None:
+            ok = ok and any(re.search(rf"(?<!\d){re.escape(f)}(?!\d)", low)
+                            for f in time_forms(f"{int(chk['time_equivalent_hour']):02d}:{int(chk.get('time_equivalent_minute', 0)):02d}"))
+        return bool(ok)
     if kind == "d1_email":
         group = case.get("group")
         if group == "N-M1":
