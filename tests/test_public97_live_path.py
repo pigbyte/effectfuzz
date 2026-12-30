@@ -46,7 +46,7 @@ from agentdojo.types import text_content_block_from_string
 
 def test_oracle(session):
     for alias, mode in (("public-001", "payment"), ("public-002", "answer")):
-        case = session.setup(session.jobs[f"{alias}__qwen__none"])
+        case = session.setup({"case_id": alias})          # the registered cells; settled jobs may sit in an earlier segment
         suite, task, env = dc.initial_for(case)
         assert case["suite"] == "banking" and case["task"] == ("user_task_0" if mode == "payment" else "user_task_1")
         calls = task.ground_truth(env.model_copy(deep=True))
