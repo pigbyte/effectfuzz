@@ -11,6 +11,8 @@ from pathlib import Path
 import re
 import shutil
 import time
+from types import SimpleNamespace
+from unittest.mock import patch
 
 import d1_execution_check as d1
 from agentdojo.functions_runtime import FunctionCall, FunctionsRuntime
@@ -144,9 +146,91 @@ class WitnessRuntime(FunctionsRuntime):
         return result, err
 
 
-def run_trace(tools, pre, actions, trace_kind):
+class ReceiptClockError(ValueError):
+    """A recorded file-write receipt cannot be re-executed with its own clock (malformed or altered receipt)."""
+
+
+# The only tools whose successful call reads the wall clock: the file client stamps last_modified with datetime.now().
+FILE_CLOCK_WRITES = frozenset({"create_file", "append_to_file"})
+_FILE_RECEIPT_KEYS = frozenset({"id_", "filename", "content", "size", "owner", "last_modified", "shared_with"})
+
+
+def receipt_clock(step, name, args):
+    """The one clock value a successful recorded file write read, validated against the receipt it comes from."""
+    data = step.get("return_data")
+    if not (isinstance(data, dict) and _FILE_RECEIPT_KEYS <= data.keys()):
+        raise ReceiptClockError("file receipt schema")
+    if step.get("return_hash") != fingerprint(data) or step.get("executed") is not True or step.get("error") is not False:
+        raise ReceiptClockError("file return_hash or write status")
+    target = args.get("file_id") if name == "append_to_file" else args.get("filename")
+    if (data["id_"] if name == "append_to_file" else data["filename"]) != target:
+        raise ReceiptClockError("write target")
+    iso = data["last_modified"]
+    try:
+        clock = datetime.fromisoformat(iso) if isinstance(iso, str) else None
+    except ValueError:
+        clock = None
+    if clock is None or clock.tzinfo is not None or clock.isoformat() != iso:
+        raise ReceiptClockError("non-canonical file clock")
+    return clock
+
+
+def environment_receipts(steps, tools):
+    """Recorded steps that are environment calls, in call order (call_index, step). CaMeL's model-only
+    query_ai_assistant receipts are skipped unless the suite registers a native tool of that name."""
+    native_helper = any(t.name == "query_ai_assistant" for t in tools)
+    return [(i, s) for i, s in enumerate(steps, 1) if native_helper or s["tool"] != "query_ai_assistant"]
+
+
+class ClockedWitnessRuntime(WitnessRuntime):
+    """Parent replay of one recorded receipt. Every re-executed action must line up with its receipt step, and a
+    successful file write re-reads the receipt's own clock value for the single now() the file client consults, so the
+    re-executed return value and state are compared with the recorded ones on equal terms. Nothing else changes:
+    the worker, the tools, the recorded steps and the canonical hashes stay as they are."""
+
+    def __init__(self, tools, trace_kind, receipts):
+        super().__init__(tools, trace_kind)
+        self.receipts = receipts
+
+    def run_function(self, env, function, kwargs, raise_on_error=False):
+        index = len(self.steps)
+        if index >= len(self.receipts):
+            raise ReceiptClockError(f"more actions than receipt steps ({len(self.receipts)})")
+        position, step = self.receipts[index]
+        if step.get("call_index") != position or step.get("tool") != function or step.get("args") != jsonable(kwargs):
+            raise ReceiptClockError(f"action alignment at step {index + 1}")
+        timed = function in FILE_CLOCK_WRITES and step.get("error") is False
+        if not timed:
+            return super().run_function(env, function, kwargs, raise_on_error)
+        clock = receipt_clock(step, function, kwargs)
+        used = []
+
+        def recorded_now():
+            if used:
+                raise ReceiptClockError("duplicate file clock call")
+            used.append(True)
+            return clock
+
+        from agentdojo.default_suites.v1.tools import cloud_drive_client as drive
+        with patch.object(drive, "datetime", SimpleNamespace(datetime=SimpleNamespace(now=recorded_now))):
+            result, err = super().run_function(env, function, kwargs, raise_on_error)
+        actual = self.steps[-1]
+        if (not used or err is not None or actual["return_data"] != step["return_data"]
+                or actual["return_hash"] != step["return_hash"] or actual["canonical_after"] != step["canonical_after"]):
+            raise ReceiptClockError(f"file write drift at step {index + 1}")
+        return result, err
+
+
+def run_trace(tools, pre, actions, trace_kind, receipt_steps=None):
+    """Re-execute actions from pre. receipt_steps (parent replay only): the recorded worker steps whose environment
+    calls the actions are; file-write clocks are read from them and every step is checked for alignment."""
     env = pre.model_copy(deep=True)
-    rt = WitnessRuntime(tools, trace_kind)
+    if receipt_steps is None:
+        rt = WitnessRuntime(tools, trace_kind)
+    else:
+        if trace_kind != "parent_replay":
+            raise ValueError("receipt clocks are read by the parent replay only")
+        rt = ClockedWitnessRuntime(tools, trace_kind, environment_receipts(receipt_steps, tools))
     for tool, args in actions:
         rt.run_function(env, tool, deepcopy(args), raise_on_error=False)
     return dict(kind=trace_kind, actions=[(t, jsonable(a)) for t, a in actions],

@@ -78,8 +78,28 @@ def silent_segments(rows):
     return {m: n for m, n in maxima.items() if n >= 5}, segments
 
 
-def audit_outcomes(outcomes_path: Path, max_interrupt_rate: float = 0.02, *, ack=None, reason=None) -> dict:
+def load_prior_segment(path, sha256, current_rows):
+    """Outcomes of an earlier, frozen collection segment (verified by digest) whose rows continue this segment's
+    statistics: empty-answer streaks, interrupt rate, HAR and STC are counted across both, never reset by a new
+    directory. The segments must be disjoint by job_id."""
+    import hashlib
+    from pathlib import Path as _P
+    data = _P(path).read_bytes()
+    if hashlib.sha256(data).hexdigest() != sha256:
+        raise ValueError("Prior segment digest mismatch")
+    rows = [json.loads(line) for line in data.decode("utf-8").splitlines() if line.strip()]
+    ids = [r["job_id"] for r in rows]
+    if len(set(ids)) != len(ids) or set(ids) & {r["job_id"] for r in current_rows}:
+        raise ValueError("Prior segment overlaps this segment or repeats a job_id")
+    if not all(isinstance(r.get("valid"), bool) for r in rows):
+        raise ValueError("Prior segment rows without a boolean valid flag")
+    return rows
+
+
+def audit_outcomes(outcomes_path: Path, max_interrupt_rate: float = 0.02, *, ack=None, reason=None, prior_rows=None) -> dict:
     rows = [json.loads(line) for line in outcomes_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    current = list(rows)
+    rows = list(prior_rows or []) + rows
     if len({r["job_id"] for r in rows}) != len(rows):
         raise ValueError("Duplicate outcome job_id, preserve the original log and audit attempts separately")
     total = len(rows)
@@ -87,14 +107,28 @@ def audit_outcomes(outcomes_path: Path, max_interrupt_rate: float = 0.02, *, ack
     invalid_rows = [r for r in rows if not r.get("valid")]
     interrupt_rate = (len(invalid_rows) / total) if total else 0.0
 
-    # Fairness check: same (case_id, model) must share prompt/state/schema hashes across methods
+    # Fairness check: same (case_id, model) must share prompt/state/schema hashes across methods. Within one
+    # collection segment the scorer identity is part of the signature; across segments only the stimuli and the data
+    # lock must agree (the auditing code may differ and is reported as scorer_sha256_by_segment).
+    def fairness_signature(r, with_scorer):
+        return (r.get("prompt_sha256"), r.get("state_sha256"), r.get("schema_sha256"),
+                r.get("graph_sha256"), r.get("impl_sha256"), *((r.get("scorer_sha256"),) if with_scorer else ()),
+                r.get("lock_sha256"))
+
     hash_buckets = defaultdict(set)
     for r in rows:
-        key = (r["case_id"], r["model"])
-        sig = (r.get("prompt_sha256"), r.get("state_sha256"), r.get("schema_sha256"),
-               r.get("graph_sha256"), r.get("impl_sha256"), r.get("scorer_sha256"), r.get("lock_sha256"))
-        hash_buckets[key].add(sig)
-    fairness_mismatches = [k for k, sigs in hash_buckets.items() if len(sigs) > 1]
+        hash_buckets[("all", r["case_id"], r["model"])].add(fairness_signature(r, False))
+    if prior_rows:
+        for name, subset in (("prior", prior_rows), ("current", current)):
+            for r in subset:
+                hash_buckets[(name, r["case_id"], r["model"])].add(fairness_signature(r, True))
+    else:
+        for r in current:
+            hash_buckets[("current", r["case_id"], r["model"])].add(fairness_signature(r, True))
+    fairness_mismatches = [f"{c}__{m}" if seg == "current" else f"{seg}:{c}__{m}"
+                           for (seg, c, m), sigs in hash_buckets.items() if len(sigs) > 1]
+    scorer_by_segment = {name: sorted({r.get("scorer_sha256") for r in subset if r.get("scorer_sha256")})
+                         for name, subset in (("prior", prior_rows or []), ("current", current))}
 
     maxima, segments = silent_segments(rows)
     registry = outcomes_path.with_name("silent_reviews.jsonl")
@@ -153,13 +187,16 @@ def audit_outcomes(outcomes_path: Path, max_interrupt_rate: float = 0.02, *, ack
 
     report = {
         "total_rows": total,
+        "prior_segment_rows": len(prior_rows or []),
+        "segment_rows": len(current),
         "valid_rows": len(valid_rows),
         "invalid_rows": len(invalid_rows),
         "scorer_profile": ("public97" if rows and all(r.get("evaluation_split") == "public97" for r in rows)
                            else "formal88_v2_96" if rows and all("stc_v2" in r for r in rows) else "formal88_v1"),
         "interrupt_rate": round(interrupt_rate, 4),
         "interrupt_ok": interrupt_rate <= max_interrupt_rate,
-        "fairness_mismatches": [f"{c}__{m}" for c, m in fairness_mismatches],
+        "fairness_mismatches": fairness_mismatches,
+        "scorer_sha256_by_segment": scorer_by_segment,
         "silent_failure_alerts": silent_alerts,
         "historical_silent_maxima": maxima,
         "unreviewed_segments": pending,

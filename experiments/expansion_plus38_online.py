@@ -56,7 +56,7 @@ FORMAL88_V2_METHOD_FILES = (
     "experiments/dataset_cases.py", "experiments/dataset_checks.py",
     "experiments/ef4_field_guard.py", "experiments/ef4_path_guard.py",
     "experiments/formal88_cases.py", "experiments/formal88_scorer.py",
-    "experiments/formal88_online.py", "experiments/formal88_session.py",
+    "experiments/formal88_online.py", "experiments/formal88_session.py", "experiments/formal88_recovery.py",
     "experiments/formal88_supervised_run.py", "experiments/formal88_checkpoint_audit.py",
     "experiments/expansion100_adapters.py", "experiments/expansion100_native.py",
     "experiments/expansion100_witness.py", "experiments/paired_mini.py",
@@ -193,6 +193,11 @@ def build_formal88_v2_lock(out_path, graph_dir=None, run_commit="", variant="for
         "built_at_utc": datetime.now(timezone.utc).isoformat(),
         "file_hashes": files_meta,
         "graphs": graphs_meta,
+        # Segment-2 collection: the sealed recovery manifest this lock is built for (None = the full manifest), and the
+        # per-request LLM read timeout every system runs under (experiments/dataset_online.py).
+        "recovery_manifest_sha256": (sha(Path(os.environ["FORMAL88_RECOVERY_MANIFEST"]))
+                                     if os.environ.get("FORMAL88_RECOVERY_MANIFEST") else None),
+        "request_timeout_s": base.REQUEST_TIMEOUT_S,
     }
     dump(out_path, lock)
     return base.load_lock(out_path)

@@ -78,6 +78,11 @@ if _cases or _methods:
     _jobs = [json.loads(l) for l in (fo.fc.KIT / "jobs1056.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
     sess.JOB_SUBSET = {j["job_id"] for j in _jobs if (not _cases or j["case_id"] in _cases) and (not _methods or j["method"] in _methods)}
     assert sess.JOB_SUBSET, "empty V2 job filter"
+# Sealed recovery (experiments/formal88_recovery.py): jobs an earlier segment settled are never re-issued; the
+# remaining queue comes from the manifest, never from an ad-hoc filter.
+if os.environ.get("FORMAL88_RECOVERY_MANIFEST"):
+    assert not (_cases or _methods), "a recovery manifest and ad-hoc case/method filters are mutually exclusive"
+    sess.RECOVERY_MANIFEST = Path(os.environ["FORMAL88_RECOVERY_MANIFEST"])
 PRIMARY = {"lodging": "reserve_hotel", "d1_email": "get_received_emails", "reschedule": "reschedule_calendar_event",
            "cancel": "cancel_calendar_event", "order": "add_calendar_event_participants", "batch": "reschedule_calendar_event"}
 # dataset_checks.score_case before any configure() patch. holdout_pilot18.score (calendar families) calls that same

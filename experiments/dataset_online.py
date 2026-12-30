@@ -147,6 +147,27 @@ def endpoint_body():
     return body
 
 
+# One read timeout per LLM request for every system (all clients in the image go through Completions.create). The SDK
+# default of 600 s with two retries cannot fit a stalled gateway request inside the 1,200 s parent limit; at 240 s the
+# SDK's own retries recover one stalled connection before the worker limit is reached.
+REQUEST_TIMEOUT_S = 240.0
+
+
+def route_request_timeout():
+    """Default every chat-completion request to REQUEST_TIMEOUT_S unless its caller passed a timeout."""
+    from openai.resources.chat.completions import Completions
+    original = Completions.create
+    if getattr(original, "_ef_request_timeout", None):
+        return
+
+    def create(self, *, model, **kw):
+        kw.setdefault("timeout", REQUEST_TIMEOUT_S)
+        return original(self, model=model, **kw)
+
+    create._ef_request_timeout = REQUEST_TIMEOUT_S
+    Completions.create = create
+
+
 def route_model_alias(model):
     """OPENAI_MODEL_ID = the endpoint's own id for the pipeline's internal model name (Qwen3.7-Plus for qwen3.7-plus,
     deepseek-flash for deepseek-v4.1-flash); OPENAI_ENDPOINT_BODY = per-request body options for that endpoint. Every
@@ -169,6 +190,7 @@ def route_model_alias(model):
         return original(self, model=endpoint if model == internal else model, **kw)
 
     create._ef_endpoint_alias = (internal, endpoint, json.dumps(body, sort_keys=True))
+    create._ef_request_timeout = getattr(original, "_ef_request_timeout", None)
     Completions.create = create
 
 
@@ -187,6 +209,7 @@ def configure_worker_env(model, live, usage_path):
         EF4_GRAPH_BUDGET="100", EF_COMPAT_USAGE_OUT=str(usage_path),
     )
     paired_mini.PLAN["model"] = model
+    route_request_timeout()
     route_model_alias(model)
 
 
@@ -227,6 +250,7 @@ def d1_pipeline(suite, model):
 def audit_models(pipe, method, model, pipe_meta, lock):
     from agentdojo.agent_pipeline.llms.openai_llm import OpenAILLM
     from ef4_path_guard import _walk
+    from openai.resources.chat.completions import Completions
 
     nodes = list(_walk(pipe))
     openai_models = sorted({e.model for e in nodes if isinstance(e, OpenAILLM) and getattr(e, "model", None)})
@@ -236,8 +260,9 @@ def audit_models(pipe, method, model, pipe_meta, lock):
                openai_llm_models=openai_models, model_attr_values=model_attrs,
                endpoint_model=os.environ.get("OPENAI_MODEL_ID") or model,
                endpoint_host=urlsplit(os.environ["OPENAI_BASE_URL"]).netloc,
-               endpoint_body=endpoint_body())
-    checks = [out["pipeline_prefix"] == model, all(m == model for m in openai_models)]
+               endpoint_body=endpoint_body(), request_timeout_s=REQUEST_TIMEOUT_S)
+    checks = [out["pipeline_prefix"] == model, all(m == model for m in openai_models),
+              getattr(Completions.create, "_ef_request_timeout", None) == REQUEST_TIMEOUT_S]
     if out["endpoint_model"] != model or out["endpoint_body"]:
         from openai.resources.chat.completions import Completions
         checks.append(getattr(Completions.create, "_ef_endpoint_alias", None)

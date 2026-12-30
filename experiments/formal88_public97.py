@@ -101,8 +101,11 @@ def final_row(job, raw, lock, case_row, **kw):
 
 fo.final_row = final_row
 if os.environ.get("PUBLIC97_SMOKE"):                      # offline smoke only: the first N jobs of the manifest
+    assert not os.environ.get("FORMAL88_RECOVERY_MANIFEST"), "a recovery manifest and the smoke filter are mutually exclusive"
     _rows = [json.loads(l) for l in (fo.fc.KIT / "jobs1056.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
     sess.JOB_SUBSET = {r["job_id"] for r in _rows[: int(os.environ["PUBLIC97_SMOKE"])]}
+if os.environ.get("FORMAL88_RECOVERY_MANIFEST"):          # sealed recovery: earlier segment's jobs are never re-issued
+    sess.RECOVERY_MANIFEST = Path(os.environ["FORMAL88_RECOVERY_MANIFEST"])
 dc.CORE = dict(CASES)
 dc.PLAN = {"core": list(CASES.values())}
 dc.initial_for = lambda case: _initial(case)

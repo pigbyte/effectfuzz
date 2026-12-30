@@ -19,6 +19,7 @@ import dataset_checks as checks
 import dataset_online as base
 import formal88_online as fo
 import expansion_plus38_online as ex
+import formal88_recovery as recovery
 from formal88_checkpoint_audit import LEGACY_IDS, PLUS_IDS, resolve_split
 
 sha = fo.sha
@@ -34,6 +35,8 @@ MAIN, DIAG = "jobs432_main.jsonl", "jobs24_diagnostic.jsonl"
 # overrides both (Rule+ lock profile, dev56 subset of the same sealed jobs1056 manifest).
 METHOD_PROFILE = dict(variant="formal88_v2", module="ef4_formal88_adapter", files=None)
 JOB_SUBSET = None
+# A sealed recovery manifest (experiments/formal88_recovery.py): the jobs an earlier segment settled are not re-issued.
+RECOVERY_MANIFEST = None
 # Dataset shape: None keeps the 88-condition / six-method Formal88 manifest; a pilot entrypoint may narrow both.
 CASE_SET = None
 JOB_METHODS = None
@@ -95,7 +98,19 @@ def replay(case, raw):
     internal = {i for i, s in enumerate(steps) if s["tool"] == "query_ai_assistant"} if (
         all(t.name != "query_ai_assistant" for t in tools)) else set()
     actions = [(s["tool"], s["args"]) for i, s in enumerate(steps) if i not in internal]
-    tr = checks.run_trace(tools, pre, actions, "parent_replay")
+    try:
+        tr = checks.run_trace(tools, pre, actions, "parent_replay", receipt_steps=steps)
+    except checks.ReceiptClockError as exc:
+        # The receipt cannot be re-executed with its own file clock: keep the worker's evidence, fail the replay closed.
+        raw["pre_hash_expected_match"] = (
+            raw.get("pre_hash") == base.fingerprint(pre)
+            and raw.get("canonical_pre_hash") == dc.canonical_hash(pre))
+        raw["replay_canonical_post_hash"] = None
+        raw["replay_audit"] = dict(environment_steps=0, internal_receipt_steps=[], full_tool_reexecution=False,
+                                   issues=[{"code": "file_clock", "detail": str(exc)}])
+        raw["parent_replay_canonical_match"] = False
+        raw["worker_score_equal"] = False
+        return raw
     raw["pre_hash_expected_match"] = (
         raw.get("pre_hash") == base.fingerprint(pre)
         and raw.get("canonical_pre_hash") == dc.canonical_hash(pre))
@@ -234,10 +249,21 @@ class Session:
         if JOB_SUBSET is not None:
             require(set(JOB_SUBSET) <= set(self.jobs), "Job subset outside the sealed manifest")
             self.jobs = {jid: job for jid, job in self.jobs.items() if jid in JOB_SUBSET}
+        if RECOVERY_MANIFEST is not None:
+            require(JOB_SUBSET is None, "A recovery manifest and an ad-hoc job filter are mutually exclusive")
+            remaining, recovery_digest = recovery.load(RECOVERY_MANIFEST, records(jobs_path), self.lock["jobs_sha256"])
+            require(self.method.get("recovery_manifest_sha256") == recovery_digest,
+                    "Method lock does not pin this recovery manifest")
+            self.jobs = {jid: job for jid, job in self.jobs.items() if jid in remaining}
+        else:
+            require(self.method.get("recovery_manifest_sha256") is None,
+                    "Method lock pins a recovery manifest: set FORMAL88_RECOVERY_MANIFEST")
         self.identity = dict(worker_run_commit=commit, method_lock_sha256=sha(self.lock_path),
                              scorer_sha256=sha(ex.ep.__file__ if expansion else fo.fs.__file__),
                              lock_sha256=sha(data / "data_lock.json"), jobs_sha256=sha(jobs_path),
                              job_subset_sha256=sha_text(",".join(self.jobs)))
+        if RECOVERY_MANIFEST is not None:
+            self.identity["recovery_manifest_sha256"] = recovery_digest
         if self.v2_profile:
             import formal88_scorer_v2 as sv2
             self.identity["scorer_v2_sha256"] = sha(sv2.__file__)
@@ -296,12 +322,15 @@ class Session:
                 **{k + "_sha256": row[k + "_sha256"] for k in ("prompt", "state", "schema", "impl", "graph")},
                 "evaluation_split": row["evaluation_split"]}
 
-    def check_raw(self, job, raw, case, live):
+    def check_raw(self, job, raw, case, live, source_identity=None):
+        """source_identity: the earlier segment's claim of a receipt this newer parent re-audits; its commit is
+        accepted in place of the current one, every other check is the same."""
         cid = job["case_id"]
         _, _, pre = dc.initial_for(case)
         require(raw["id"] == cid and raw["method"] == job["method"] and raw["model"] == job["model"]
                 and raw["prompt"] == case["prompt"] and raw["prompt_sha256"] == self.cases[cid]["prompt_sha256"]
-                and raw["run_commit"] == self.identity["worker_run_commit"]
+                and raw["run_commit"] == (self.identity["worker_run_commit"] if source_identity is None
+                                          else source_identity["worker_run_commit"])
                 and raw["pre_hash"] == base.fingerprint(pre) and raw["canonical_pre_hash"] == dc.canonical_hash(pre)
                 and raw["model_audit"]["all_expected_models_match"] is True and raw["frozen_hashes_match_lock"] is True
                 and not raw.get("partial_progress") and not raw.get("error") and not raw.get("answer_parse_error"),
@@ -393,10 +422,13 @@ class Session:
                 and all(row.get(k) == v for k, v in self.stamps(job).items()),
                 f"Stale run identity for {job['job_id']}")
 
-    def outcome(self, job, raw, path, rescoring=False):
+    def outcome(self, job, raw, path, rescoring=False, source_identity=None):
+        """source_identity (earlier segment's claim): re-audit that segment's receipt with this newer parent. The
+        receipt must carry exactly the earlier identity; the row records both the collecting and the auditing commit."""
         case = self.setup(job)
-        self.validate_live(job, raw)
-        self.check_raw(job, raw, case, True)
+        if source_identity is None:
+            self.validate_live(job, raw)
+        self.check_raw(job, raw, case, True, source_identity=source_identity)
         replay(case, raw)
         if not rescoring:
             require(raw["worker_score_equal"], f"Live score differs from replay for {job['job_id']}")
@@ -415,7 +447,12 @@ class Session:
                    worker_sha256=sha(path),
                    worker_score_equal=raw["worker_score_equal"], actual_usage_file=str(path) + ".usage.jsonl",
                    api_calls=None)
-        self.validate_live(job, row)
+        if source_identity is not None:
+            row.update(audit_mode="segment1_reaudit", audit_run_commit=self.identity["worker_run_commit"],
+                       audit_method_lock_sha256=self.identity["method_lock_sha256"],
+                       audit_scorer_sha256=self.identity["scorer_sha256"])
+        else:
+            self.validate_live(job, row)
         return row
 
     def existing(self):

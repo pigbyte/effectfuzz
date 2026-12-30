@@ -77,12 +77,16 @@ if a.oracle_only:
 receipt = sess.load(a.out / "preflight_lock.json")
 session = sess.Session(runner, False, a.data, a.out, None, receipt["worker_run_commit"])
 check("sealed preflight verifies", session.verify_preflight() is None)
+expected_jobs = int(os.environ.get("PUBLIC97_SMOKE") or 388)
+if "recovery_manifest_sha256" in session.identity:          # Segment-2: the sealed recovery manifest's remaining queue
+    expected_jobs = json.loads(Path(os.environ["FORMAL88_RECOVERY_MANIFEST"]).read_text(encoding="utf-8"))["remaining_count"]
 check("97 cells / full job matrix / Rule+ lock", (len(session.cases), len(session.jobs), session.method["compiler_class"])
-      == (97, int(os.environ.get("PUBLIC97_SMOKE") or 388), "RulePlusCompiler"))
+      == (97, expected_jobs, "RulePlusCompiler"))
 tmp = tempfile.TemporaryDirectory(prefix="public97-unit-only-")
 unit = Path(tmp.name)
 rows, scratch = [], []
-for jid in ("public-001__qwen__none", "public-001__qwen__ef4_scope"):
+first_case = next(iter(session.jobs.values()))["case_id"]
+for jid in [jid for jid, job in session.jobs.items() if job["case_id"] == first_case]:
     job = session.jobs[jid]
     case = session.setup(job)
     suite, _, pre = dc.initial_for(case)

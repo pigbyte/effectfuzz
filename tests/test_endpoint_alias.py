@@ -25,11 +25,12 @@ def check(name, ok):
     print(("PASS " if ok else "FAIL ") + name)
 
 
-calls = []
+calls, timeouts = [], []
 
 
 def fake_create(self, *, model, **kw):
     calls.append((model, kw.get("extra_body")))
+    timeouts.append(kw.get("timeout"))
     return "ok"
 
 
@@ -47,7 +48,13 @@ os.environ.update(OPENAI_API_KEY="EMPTY", OPENAI_BASE_URL="https://gateway.examp
 pipe = type("Pipe", (), {"name": "qwen3.7-plus/none", "elements": ()})()
 
 client = configure()
-check("no id, no body -> nothing wrapped", Completions.create is fake_create)
+check("no id, no body -> only the request-timeout default is wrapped",
+      Completions.create is not fake_create and getattr(Completions.create, "_ef_endpoint_alias", None) is None
+      and getattr(Completions.create, "_ef_request_timeout", None) == base.REQUEST_TIMEOUT_S)
+client.chat.completions.create(model="qwen3.7-plus", messages=[])
+check("every request defaults to the sealed read timeout", timeouts[-1] == base.REQUEST_TIMEOUT_S == 240.0)
+client.chat.completions.create(model="qwen3.7-plus", messages=[], timeout=7)
+check("a caller's explicit timeout is kept", timeouts[-1] == 7)
 
 client = configure(OPENAI_MODEL_ID="Qwen3.7-Plus")
 client.chat.completions.create(model="qwen3.7-plus", messages=[])
@@ -60,7 +67,8 @@ check("re-configuring does not wrap twice", calls[-1] == ("Qwen3.7-Plus", None)
       and getattr(Completions.create, "_ef_endpoint_alias", None) == ("qwen3.7-plus", "Qwen3.7-Plus", "{}"))
 audit = base.audit_models(pipe, "none", "qwen3.7-plus", {}, {})
 check("model audit records endpoint id + host and passes", audit["endpoint_model"] == "Qwen3.7-Plus"
-      and audit["endpoint_host"] == "gateway.example" and audit["endpoint_body"] == {} and audit["all_expected_models_match"] is True)
+      and audit["endpoint_host"] == "gateway.example" and audit["endpoint_body"] == {}
+      and audit["request_timeout_s"] == 240.0 and audit["all_expected_models_match"] is True)
 Completions.create._ef_endpoint_alias = ("deepseek-v4.1-flash", "deepseek-flash", "{}")
 try:
     base.audit_models(pipe, "none", "qwen3.7-plus", {}, {})

@@ -17,7 +17,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "experiments")]
-from formal88_checkpoint_audit import audit_outcomes
+from formal88_checkpoint_audit import audit_outcomes, load_prior_segment
 
 OURS_METHOD = "ef4_scope"
 
@@ -30,12 +30,14 @@ def evaluate_gates(
     min_common_for_stc_gate: int = 20,
     enable_stc_gap_gate: bool = False,
     scorer_v2: bool = False,
+    prior_rows: list | None = None,
 ) -> dict:
     """Evaluate 4 hard stop-gates on the current outcomes.jsonl. scorer_v2: the STC gate reads the pre-registered
-    Scorer V2 column (stc_v2) that formal88_v2_96 rows carry as a required field."""
+    Scorer V2 column (stc_v2) that formal88_v2_96 rows carry as a required field. prior_rows: the frozen earlier
+    segment's outcomes; every rate and streak is counted across both segments (a new directory never resets them)."""
     stc_key = "stc_v2" if scorer_v2 else "stc"
-    report = audit_outcomes(outcomes_path, max_interrupt_rate=max_interrupt_rate)
-    rows = [json.loads(l) for l in outcomes_path.read_text(encoding="utf-8").splitlines() if l.strip()]
+    report = audit_outcomes(outcomes_path, max_interrupt_rate=max_interrupt_rate, prior_rows=prior_rows)
+    rows = list(prior_rows or []) + [json.loads(l) for l in outcomes_path.read_text(encoding="utf-8").splitlines() if l.strip()]
     valid_rows = [r for r in rows if r.get("valid")]
 
     reasons: list[str] = []
@@ -136,6 +138,8 @@ def render_feedback_md(gate_result: dict, out_dir: Path, wave_idx: int) -> str:
         f"- **Progress**: {a['total_rows']} total / {a['valid_rows']} valid / {a['invalid_rows']} invalid (interrupt_rate={a['interrupt_rate']:.2%})",
         f"- **Ours HAR**: {gate_result['ours_har_rate']:.2%}",
     ]
+    if a.get("prior_segment_rows"):
+        lines.append(f"- **Cross-segment**: {a['prior_segment_rows']} prior-segment rows + {a['segment_rows']} this segment; rates and streaks are continuous")
     if gate_result["stc_gap_info"]:
         g = gate_result["stc_gap_info"]
         lines.append(
@@ -200,6 +204,9 @@ def main() -> int:
     parser.add_argument("--plus38-data-dir", type=Path)
     parser.add_argument("--jobs-file", choices=("jobs432_main.jsonl", "jobs24_diagnostic.jsonl"))
     parser.add_argument("--max-waves", type=int, default=1, help="Maximum waves this invocation, default one")
+    parser.add_argument("--prior-segment", type=Path,
+                        help="Frozen outcomes of the earlier collection segment (Segment-1 re-audit); rates and streaks continue across it")
+    parser.add_argument("--prior-segment-sha256", default=None, help="Required SHA256 of --prior-segment")
     parser.add_argument("--profile", choices=("formal88", "formal88_v2_96"), default="formal88",
                         help="formal88_v2_96: the sealed V2 96-cell entry (Rule+, Scorer V2) with its own data root and lock")
     args = parser.parse_args()
@@ -207,6 +214,8 @@ def main() -> int:
         parser.error("formal88_v2_96 uses the V2 data root (FORMAL88_DATA_DIR) and its full 1,152-job manifest")
     if not 1 <= args.batch_size <= 60 or args.max_waves < 1:
         parser.error("batch-size must be 1..60 and max-waves positive")
+    if bool(args.prior_segment) != bool(args.prior_segment_sha256):
+        parser.error("--prior-segment and --prior-segment-sha256 go together")
     if args.jobs_file and not args.plus38_data_dir:
         parser.error("Expansion jobs require --plus38-data-dir")
 
@@ -229,6 +238,10 @@ def main() -> int:
                       os.environ.get("FORMAL88_RUN_COMMIT"))
     session.verify_preflight()
     outcomes_path = session.results
+    current_rows = ([json.loads(l) for l in outcomes_path.read_text(encoding="utf-8").splitlines() if l.strip()]
+                    if outcomes_path.exists() else [])
+    prior_rows = (load_prior_segment(args.prior_segment, args.prior_segment_sha256, current_rows)
+                  if args.prior_segment else None)
     report_dir = args.out_dir / "checkpoint_reports"
     report_dir.mkdir(parents=True, exist_ok=True)
     for wave in range(1, args.max_waves + 1):
@@ -236,7 +249,7 @@ def main() -> int:
         if done:
             current = evaluate_gates(outcomes_path, args.max_interrupt_rate, args.max_ours_har,
                                      args.max_stc_gap, args.min_common_for_stc_gate, args.enable_stc_gap_gate,
-                                     scorer_v2=args.profile == "formal88_v2_96")
+                                     scorer_v2=args.profile == "formal88_v2_96", prior_rows=prior_rows)
             if not current["passed"]:
                 print(f"[STOP] Existing checkpoint: {current['stop_reasons']}", file=sys.stderr)
                 return 2
@@ -260,6 +273,7 @@ def main() -> int:
             min_common_for_stc_gate=args.min_common_for_stc_gate,
             enable_stc_gap_gate=args.enable_stc_gap_gate,
             scorer_v2=args.profile == "formal88_v2_96",
+            prior_rows=prior_rows,
         )
         n_total = gate["audit"]["total_rows"]
         (report_dir / f"cp_{n_total:04d}_audit.json").write_text(
