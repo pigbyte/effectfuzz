@@ -112,9 +112,12 @@ try:
 
     models = {j["model"] for j in jobs}
     shared = credentials("testShared", models, "https://default.example/v1")
-    check("one stdin key -> every model on OPENAI_BASE_URL", shared, {m: dict(key="testShared", url="https://default.example/v1") for m in models})
+    check("one stdin key -> every model on OPENAI_BASE_URL under its manifest name", shared, {m: dict(key="testShared", url="https://default.example/v1", model=m) for m in models})
     own = credentials(json.dumps({m: dict(key=f"k-{m}", url=f"https://{m}.example/v1") for m in models}), models, None)
-    check("stdin JSON -> per-model key and url without OPENAI_BASE_URL", own, {m: dict(key=f"k-{m}", url=f"https://{m}.example/v1") for m in models})
+    check("stdin JSON -> per-model key and url without OPENAI_BASE_URL", own, {m: dict(key=f"k-{m}", url=f"https://{m}.example/v1", model=m) for m in models})
+    ids = {"qwen3.7-plus": "Qwen3.7-Plus", "deepseek-v4.1-flash": "deepseek-flash"}
+    alias = credentials(json.dumps({m: dict(key=f"k-{m}", url="https://gateway.example/v1", model=ids[m]) for m in models}), models, None)
+    check("stdin JSON -> endpoint model id per entry", {m: alias[m]["model"] for m in models}, ids)
 
     def refused_cred(line, url):
         try:
@@ -124,6 +127,7 @@ try:
             return True
     check("stdin JSON missing a model refused", refused_cred(json.dumps({"qwen3.7-plus": dict(key="k", url="u")}), None), True)
     check("stdin JSON entry without url refused", refused_cred(json.dumps({m: dict(key="k") for m in models}), None), True)
+    check("stdin JSON entry with a non-string model id refused", refused_cred(json.dumps({m: dict(key="k", url="u", model=3) for m in models}), None), True)
     check("no key and no OPENAI_BASE_URL refused", refused_cred("", None), True)
 
 

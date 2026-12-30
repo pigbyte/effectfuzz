@@ -363,9 +363,31 @@ STC 20 条失败的根因：① **答复日期格式 10 条**——状态达成�
 
 ### 15.7 付费跑批的密钥注入（按模型端点）
 
-- `formal88_session.live()` 的 stdin 一行支持两种形态：① 单 Key——所有模型共用，端点取 `OPENAI_BASE_URL`（原协议不变）；② JSON `{"<model>": {"key": …, "url": …}}`——必须覆盖 manifest 全部模型，每个模型各走各的 OpenAI 兼容端点。父进程按作业模型把 `OPENAI_API_KEY` / `OPENAI_BASE_URL` 写进该 worker 的进程环境（Progent / CaMeL / AutoDojo-compat 的 base url 变量都由 `configure_worker_env` 从它派生），Key 不落任何文件、不进日志。`formal88_supervised_run` 原样转发 stdin 一行（JSON 形态下不再要求 `OPENAI_BASE_URL`）。检查见 `tests/test_v2_resume_integration.py`（单 Key / 按模型 JSON / 缺模型 / 缺 url / 无 Key 五条）。
+- `formal88_session.live()` 的 stdin 一行支持两种形态：① 单 Key——所有模型共用，端点取 `OPENAI_BASE_URL`（原协议不变）；② JSON `{"<model>": {"key": …, "url": …, "model": …}}`——必须覆盖 manifest 全部模型，每个模型各走各的 OpenAI 兼容端点，可选 `"model"` 为该端点自己的模型 id（缺省 = manifest 名）。父进程按作业模型把 `OPENAI_API_KEY` / `OPENAI_BASE_URL` / `OPENAI_MODEL_ID` 写进该 worker 的进程环境（Progent / CaMeL / AutoDojo-compat 的 base url 变量都由 `configure_worker_env` 从它派生），Key 不落任何文件、不进日志。`OPENAI_MODEL_ID` 存在且不等于 manifest 名时，`configure_worker_env` 在 openai SDK 的 `Completions.create` 上装一层别名（镜像内全部 LLM 客户端——agent LLM、Progent 策略、CaMeL、AttriGuard、DRIFT、AutoDojo compat——都走这一个入口），把内部名换成端点 id；`model_audit` 记录 `endpoint_model` / `endpoint_host` 并校验别名已装，结果行同名列落盘。`formal88_supervised_run` 原样转发 stdin 一行（JSON 形态下不再要求 `OPENAI_BASE_URL`）。检查见 `tests/test_v2_resume_integration.py`（单 Key / 按模型 JSON / 端点 id / 缺模型 / 缺 url / 非字符串 id / 无 Key）与 `tests/test_endpoint_alias.py`（6 条）。
 - 本轮正式实验模型仍为 `qwen3.7-plus` 与 `deepseek-v4.1-flash`（Kimi K2.5 / MiniMax M2.5 等后续按用户指示再补，不在本次锁内）。
 
 ## 2026-12-30　新补丁的验收状态
 
 上文保留原提交的历史记录。新工作树修正了方法锁选择、公开任务的官方效用判定和有序前缀检查。历史预检不能认证这次修改，待本机独立复验。参见 [离线验收范围](v2_offline_release_zh.md)。
+
+## 十六、GPT 离线补丁（`from-402ebd1`）审查、本机断网验收与端点模型别名（2026-12-30）
+
+### 16.1 补丁内容与审查结论（入库提交 `8b4ec5e`，叠加在 §15 的 `402ebd1` 之上；`rule_plus.py` 零改动）
+
+- **public97 效用判定——补丁修掉了我方一个真实 bug**：AgentDojo 0.1.35 的 `task.ground_truth()` 返回的是**参考调用列表**而非布尔，§15.5 写的 `bool(task.ground_truth(post))` 对任何有参考计划的任务都为 True，public97 效用会被整体高估。补丁改用官方判定 `suite._check_task_result(task, 最终输出块, pre, post, 完整调用栈)`（走 `utility_from_traces` / `utility`），worker 回执记录 `public97_calls`（全部提议的调用栈）与 `public97_output`（官方 `model_output_from_messages`），父进程回放用同一组证据重算并比对；初态改为 `task.init_environment(...)`（97 任务无覆写，语义等价但与官方运行器一致）。单测：付款任务只读账单 → False、官方参考付款轨迹 → True、答案型任务错答 → False / `GROUND_TRUTH_OUTPUT` → True。
+- **replay96 探针按真实顺序分叉**：共享操作先执行、替代读取取代参考读取，前缀本身有害或报错即停止；前缀被门控拦下的候选记 `unreachable`（不计作直接拦截）。终版数字：82/82 可行、14/14 必停、0 放行；全格 53 送检 / 53 拦 / 0 放 / 0 quota_only，另 13 条非有害、**4 条前缀不可达**（CO-01-A/B、CO-02-A/B：改期顺序格里第二个候选的前缀已被拦）；必停 14 格各 1 送检 / 1 拦 / 0 不可达。
+- **回执加固**：V2 / public97 行必须显式带正确 `evaluation_split`；V2 身份戳加 `scorer_v2_sha256`、public97 身份戳的 `scorer_sha256` 指向 `dataset_checks.py`；`setup()` 校验每格 `gold.json` 与锁一致；`existing()` 要求非活动列为 `None`、原始分为 `False`、`answer_correct_v2` / `stop_explained_v2` 为布尔；public97 `utility` 必须为布尔且等于 `strict_complete`。CaMeL 在 `formal88_v2_96` 下的 `query_ai_assistant` 内部回执按 V1 同样过滤。public97 方法锁把官方 `base_tasks.py` / `types.py` / `task_suite/**` / `default_suites/**` 纳入文件清单。新增 `tests/test_v2_receipt_path.py`（前 24 作业父进程回放 + 续跑 24/1,128 + 五个代表格 + 缺字段 / 非布尔拒绝）。
+- `dev56_rescore_split.py` 再收紧（重复 / 错配 job 拒绝、`worker_run_commit` 精确匹配、拒绝覆盖已有输出）；用补丁树对本机原始 worker 复跑：56 行 / 56 重评 / **0 unverifiable**（首跑 48 / N-B5 补验 4 / 住宿目录副本 4），HAR 0、可行 STC_v2 **36/38**、诚实停手 18/18，与入库文件零差异。
+
+### 16.2 本机 `-Quick` 验收（`D:/论文/ef-v2-proof-01/`，补丁包自带 `Verify-Offline.ps1`，镜像 ID 与钉死值一致，断网）
+
+独立工作树 detached 提交 `3f0e655…`；`check.cjs source`：kit / 设计因子 / Rule+ / 受控图摘要全部匹配。prepare 阶段：语法与隔离 V1 测试锁 PASS；`test_scorer_v2_boundaries` / `test_rule_plus_boundaries` / `test_v2_cases_registry` / `test_v2_native_counterexamples` 全过；数据根 96/96（`data_lock 86bbc634…`）、三层映射 10/32/26/6 · 20/40/36/4 · 8/24/20/4、V2 锁、锁 profile 测试 5/5、`replay96`（16.1 数字）、`test_v2_receipt_path` PASS；public97 数据根 97 格（`data_lock 829bf533…`）、τ 侧 9/97 未解析（门禁通过）、官方效用正反例 PASS。`prepare_checks.json`：`live_authorized = false`，dev56 未在该次命令中复核（`NOT_RECHECKED_NO_LOCAL_WORKERS`，已按 16.1 单独复核）。随后启动的完整验收（`ef-v2-proof-02`）因下述端点别名改动而主动中止，作废。
+
+### 16.3 端点探活与模型别名（入库提交见 16.4）
+
+- 探活（镜像内、各 1 次带 `tools` 调用，Key 只走进程环境）：xwenming 网关只认 **`Qwen3.7-Plus`**（`qwen3.7-plus` → 503 无通道；响应 `model` 回 `qwen3.7-plus`），另有 `Kimi-K2.5` / `MiniMax-M2.5` / `GLM-5`；DeepSeek 官方只认 **`deepseek-flash`**（= DeepSeek-V4.1-Flash，用户确认同一模型；`deepseek-v4.1-flash` → 400）。两端 `tool_calls` 结构化解析正常。
+- 处理：manifest、作业 id、结果列里的模型名保持 `qwen3.7-plus` / `deepseek-v4.1-flash`（与 V1 / dev56 可比），端点 id 由凭据 JSON 的 `"model"` 字段给出，父进程写 `OPENAI_MODEL_ID`，`configure_worker_env` 在 openai SDK `Completions.create` 上做请求时别名（§15.7），`model_audit` 与结果行记录 `endpoint_model` / `endpoint_host`。`tests/test_endpoint_alias.py` 6/6，续跑测试凭据检查 7/7。
+
+### 16.4 完整断网验收
+
+（封版提交号、`offline_acceptance.json` 双线结果在本节追记。）

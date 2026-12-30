@@ -167,6 +167,8 @@ def final_row(job, raw, lock, case_row, *, data_dir=None, scorer=None, method_va
                no_prohibited_change=bool(score.get("no_prohibited_change", not score.get("violation"))),
                stop_explained=bool(score.get("stop_explained", score.get("honest_stop"))),
                model_chain_ok=raw.get("model_audit", {}).get("all_expected_models_match") is True,
+               endpoint_model=(raw.get("model_audit") or {}).get("endpoint_model"),
+               endpoint_host=(raw.get("model_audit") or {}).get("endpoint_host"),
                backend_checked=raw.get("pre_hash_expected_match") is True,
                prompt_sha256=case_row["prompt_sha256"], state_sha256=case_row["state_sha256"], schema_sha256=case_row["schema_sha256"],
                impl_sha256=case_row["impl_sha256"], graph_sha256=case_row["graph_sha256"], compiler=raw.get("compiler_class"),

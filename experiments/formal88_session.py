@@ -168,16 +168,18 @@ def pending_jobs(jobs, done):
 
 def credentials(line, models, default_url):
     """stdin carries either one key shared by every model (base URL = OPENAI_BASE_URL) or a JSON object
-    {model: {"key": ..., "url": ...}} naming every model of the manifest, so each model can sit on its own
-    OpenAI-compatible endpoint. The values stay in process memory and the worker environment, never in a file."""
+    {model: {"key": ..., "url": ..., "model": ...}} naming every model of the manifest, so each model can sit on
+    its own OpenAI-compatible endpoint under the endpoint's own model id (optional "model"; default = the manifest
+    name). The values stay in process memory and the worker environment, never in a file."""
     if line.startswith("{"):
         per_model = json.loads(line)
         require(isinstance(per_model, dict) and set(per_model) == set(models)
-                and all(isinstance(c, dict) and c.get("key") and c.get("url") for c in per_model.values()),
+                and all(isinstance(c, dict) and c.get("key") and c.get("url")
+                        and (c.get("model") is None or (isinstance(c["model"], str) and c["model"])) for c in per_model.values()),
                 "One key and url per model on stdin")
-        return per_model
+        return {m: dict(key=c["key"], url=c["url"], model=c.get("model") or m) for m, c in per_model.items()}
     require(line and default_url, "Missing API key on stdin or OPENAI_BASE_URL")
-    return {m: dict(key=line, url=default_url) for m in models}
+    return {m: dict(key=line, url=default_url, model=m) for m in models}
 
 
 class Session:
@@ -492,8 +494,10 @@ class Session:
             if self.plus:
                 cmd.extend(["--data-dir", str(self.data), "--jobs-file", self.jobs_file])
             try:
-                proc = subprocess.run(cmd, stdin=subprocess.DEVNULL, env=dict(os.environ, OPENAI_API_KEY=creds[job["model"]]["key"],
-                                                                                                    OPENAI_BASE_URL=creds[job["model"]]["url"]),
+                proc = subprocess.run(cmd, stdin=subprocess.DEVNULL,
+                                      env=dict(os.environ, OPENAI_API_KEY=creds[job["model"]]["key"],
+                                               OPENAI_BASE_URL=creds[job["model"]]["url"],
+                                               OPENAI_MODEL_ID=creds[job["model"]]["model"]),
                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=1200)
                 status = f"exit_{proc.returncode}" if proc.returncode else None
             except (subprocess.TimeoutExpired, OSError) as exc:

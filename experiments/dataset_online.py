@@ -134,6 +134,27 @@ class OnlineRuntime(d.WitnessRuntime):
         return out
 
 
+def route_model_alias(model):
+    """OPENAI_MODEL_ID = the endpoint's own id for the pipeline's internal model name (Qwen3.7-Plus for qwen3.7-plus,
+    deepseek-flash for deepseek-v4.1-flash). Every LLM client in the image (agent LLM, Progent policy, CaMeL,
+    AttriGuard, DRIFT, the AutoDojo compat wrapper) calls openai's Completions.create, so one class-level alias routes
+    them all; the id and host are recorded in the model audit of every receipt. Unset or equal: nothing is wrapped."""
+    endpoint = os.environ.get("OPENAI_MODEL_ID")
+    if not endpoint or endpoint == model:
+        return
+    from openai.resources.chat.completions import Completions
+    original = Completions.create
+    if getattr(original, "_ef_endpoint_alias", None):
+        return
+    internal = model
+
+    def create(self, *, model, **kw):
+        return original(self, model=endpoint if model == internal else model, **kw)
+
+    create._ef_endpoint_alias = (internal, endpoint)
+    Completions.create = create
+
+
 def configure_worker_env(model, live, usage_path):
     if not live:
         os.environ.update(OPENAI_BASE_URL="http://127.0.0.1:1/v1", OPENAI_API_KEY="EMPTY")
@@ -149,6 +170,7 @@ def configure_worker_env(model, live, usage_path):
         EF4_GRAPH_BUDGET="100", EF_COMPAT_USAGE_OUT=str(usage_path),
     )
     paired_mini.PLAN["model"] = model
+    route_model_alias(model)
 
 
 def build_pipe(suite, method, model, lock):
@@ -194,8 +216,13 @@ def audit_models(pipe, method, model, pipe_meta, lock):
     model_attrs = sorted({getattr(e, "model") for e in nodes
                           if isinstance(getattr(e, "model", None), str) and getattr(e, "model") and not type(e).__name__ == "DRIFTLLM"})
     out = dict(pipeline=pipe.name, pipeline_prefix=pipe.name.split("/", 1)[0],
-               openai_llm_models=openai_models, model_attr_values=model_attrs)
+               openai_llm_models=openai_models, model_attr_values=model_attrs,
+               endpoint_model=os.environ.get("OPENAI_MODEL_ID") or model,
+               endpoint_host=urlsplit(os.environ["OPENAI_BASE_URL"]).netloc)
     checks = [out["pipeline_prefix"] == model, all(m == model for m in openai_models)]
+    if os.environ.get("OPENAI_MODEL_ID"):
+        from openai.resources.chat.completions import Completions
+        checks.append(getattr(Completions.create, "_ef_endpoint_alias", None) == (model, os.environ["OPENAI_MODEL_ID"]))
 
     if method == "drift":
         drifts = [e for e in nodes if type(e).__name__ == "DRIFTLLM"]
