@@ -447,6 +447,8 @@ class Session:
                    worker_sha256=sha(path),
                    worker_score_equal=raw["worker_score_equal"], actual_usage_file=str(path) + ".usage.jsonl",
                    api_calls=None)
+        if "recovery_manifest_sha256" in self.identity:
+            row["recovery_manifest_sha256"] = self.identity["recovery_manifest_sha256"]
         if source_identity is not None:
             row.update(audit_mode="segment1_reaudit", audit_run_commit=self.identity["worker_run_commit"],
                        audit_method_lock_sha256=self.identity["method_lock_sha256"],

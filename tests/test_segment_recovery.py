@@ -258,6 +258,7 @@ if os.environ.get("FORMAL88_DATA_DIR"):
     expected_full = (len(manifest_jobs) if sess.RECOVERY_MANIFEST is None
                      else json.loads(Path(sess.RECOVERY_MANIFEST).read_text(encoding="utf-8"))["remaining_count"])
     check("root: the manifest loads (full, or the sealed remaining queue)", len(full.jobs) == expected_full)
+    saved = (os.environ.get("FORMAL88_METHOD_LOCK"), os.environ.get("FORMAL88_RECOVERY_MANIFEST"), sess.RECOVERY_MANIFEST)
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         excluded = [dict(job_id=j["job_id"], status="verified", worker_sha256="b" * 64, row_sha256="c" * 64) for j in manifest_jobs[:3]]
@@ -296,6 +297,7 @@ if os.environ.get("FORMAL88_DATA_DIR"):
         sess.JOB_SUBSET = {manifest_jobs[7]["job_id"]}
         refused("root: a recovery manifest and an ad-hoc job filter cannot coexist", lambda: sess.Session(runner, False, data, tmp / "o6", None, commit))
         sess.JOB_SUBSET = None
+    os.environ["FORMAL88_METHOD_LOCK"], os.environ["FORMAL88_RECOVERY_MANIFEST"], sess.RECOVERY_MANIFEST = saved
 
 # ---------------------------------------------------------------- 6. sealed Segment-2 preflight + prior segment
 if ARGS.preflight_dir:
