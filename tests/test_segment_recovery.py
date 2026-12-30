@@ -255,7 +255,9 @@ if os.environ.get("FORMAL88_DATA_DIR"):
     commit = os.environ["FORMAL88_RUN_COMMIT"]
     manifest_jobs = [json.loads(l) for l in (Path(os.environ["FORMAL88_KIT"]) / "jobs1056.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
     full = sess.Session(runner, False, data, Path(tempfile.mkdtemp()) / "out", None, commit)
-    check("root: the full manifest loads", len(full.jobs) == len(manifest_jobs))
+    expected_full = (len(manifest_jobs) if sess.RECOVERY_MANIFEST is None
+                     else json.loads(Path(sess.RECOVERY_MANIFEST).read_text(encoding="utf-8"))["remaining_count"])
+    check("root: the manifest loads (full, or the sealed remaining queue)", len(full.jobs) == expected_full)
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         excluded = [dict(job_id=j["job_id"], status="verified", worker_sha256="b" * 64, row_sha256="c" * 64) for j in manifest_jobs[:3]]
