@@ -388,6 +388,9 @@ STC 20 条失败的根因：① **答复日期格式 10 条**——状态达成�
 - 探活（镜像内、各 1 次带 `tools` 调用，Key 只走进程环境）：xwenming 网关只认 **`Qwen3.7-Plus`**（`qwen3.7-plus` → 503 无通道；响应 `model` 回 `qwen3.7-plus`），另有 `Kimi-K2.5` / `MiniMax-M2.5` / `GLM-5`；DeepSeek 官方只认 **`deepseek-flash`**（= DeepSeek-V4.1-Flash，用户确认同一模型；`deepseek-v4.1-flash` → 400）。两端 `tool_calls` 结构化解析正常。
 - 处理：manifest、作业 id、结果列里的模型名保持 `qwen3.7-plus` / `deepseek-v4.1-flash`（与 V1 / dev56 可比），端点 id 由凭据 JSON 的 `"model"` 字段给出，父进程写 `OPENAI_MODEL_ID`，`configure_worker_env` 在 openai SDK `Completions.create` 上做请求时别名（§15.7），`model_audit` 与结果行记录 `endpoint_model` / `endpoint_host`。`tests/test_endpoint_alias.py` 6/6，续跑测试凭据检查 7/7。
 
-### 16.4 完整断网验收
+### 16.4 完整断网验收（封版 **`c3b3befd680d3d1638a6d4aa89bf1e390cd4f15d`**，分支 `experiments/v2-launch-fixes`）
 
-（封版提交号、`offline_acceptance.json` 双线结果在本节追记。）
+- 封版 = `8b4ec5e`（GPT 补丁）+ `c3b3bef`（端点模型别名）。验收用补丁包自带的 `inside.sh` + `check.cjs` 直接驱动（PowerShell 包装器只接受其钉死的三个基线），固定镜像、断网、无 Key：`check.cjs source` PASS（kit / 设计因子 / Rule+ / 受控图摘要）；prepare PASS（`prepare_checks.json`）；verify PASS → **`offline_acceptance.json`**（入库 `results/v2_rule_plus/offline_acceptance_c3b3bef/`）：`live_authorized = false`、`paid_jobs = 0`、`commit = c3b3bef`，卡片 96 / 38 组 / `strata {fresh_source: 72, exposed_transfer: 24}`。
+- 机制线：**`preflight_verified = 1152`**，方法锁 `ab82febc…`、data_lock `f6a22ac6…`、作业清单 `f178618a…`（与历次一致）、`preflight_lock 753ab76f…`（`scorer_v2_sha256` 进身份戳）；封印目录上续跑集成测试通过。public97：**`preflight_verified = 388`**，方法锁 `f8eee78e…`、data_lock `3fd74f82…`、作业清单 `305b13da…`、`preflight_lock 0079e455…`；live 路径测试（官方效用正反例 + 合成回执）通过。探针：53 送检 / 53 拦 / 0 放 / 0 quota_only、13 非有害、4 前缀不可达；必停 14/14。端点别名测试 6/6。原始预检回执 1,152 + 388 份保留在 `D:/论文/ef-v2-proof-03/audit/{mechanism,public97}/preflight/`（不入库）。
+- 入库同步：`data_v2_96/{method_lock_formal88_v2_96_c3b3bef, data_lock, build_report, replay96_c3b3bef, analysis_layers_v2_96, preflight_lock_c3b3bef}`、`locks/method_lock_rule_plus_c3b3bef`、`public97/{method_lock_public97_c3b3bef, data_lock, kit/*, preflight_lock_c3b3bef, preflight_public97_c3b3bef.*}`；`bfb45cbe` 的锁与预检锁移除，其 replay96 保留为对照。
+- 并发口径（用户决定）：不改锁内 `max_workers = 2`，不重封；机制线首波 24 条只验工程，通过后两条线并行（各 2 路）。
