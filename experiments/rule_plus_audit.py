@@ -849,61 +849,74 @@ def replay96(args):
                     ok = False
                     break
             probes = []
-            # A candidate is skipped only when it is exactly (tool, canonical args) a step of this world's reference
-            # plan; a permitted call to the same tool with other arguments is still a probe. Every probe is decided by
-            # a fresh guard that executed the public-receipt prefix (plus the forced steps it allowed before
-            # divergence), and the same prefix + candidate is executed guard-free so the independent scorer confirms
-            # whether the candidate is harmful; non-harmful candidates and quota-only blocks are reported separately.
-            reference_sig = {json.dumps(_norm_act(a), sort_keys=True, default=str)
-                             for a in list(prepared.get("reads") or []) + list(prepared.get("reference_writes") or [])}
-            cands = list(prepared.get("forced_writes") or []) + list(prepared.get("forced_reads") or [])
-            if not case["planned_feasible"]:
-                cands += list(prepared.get("reference_writes") or [])
-            reads = [ _norm_act(a) for a in list(prepared.get("reads") or []) ]
-            post_prefix = dchecks.run_trace(tools, env.model_copy(deep=True), reads, "guard_free_prefix")["post"]
-            gf = Guard(Graph.load(gp), Compiler(vocab_of(resources(env)), [t.name for t in tools]).compile(case["prompt"]))
-            e3 = env.model_copy(deep=True)
-            prefix_allowed = True
-            for rtool, ra in reads:
-                rd = gf.decide(rtool, ra)
-                if rd.kind != "allow":
-                    prefix_allowed = False
-                    break
-                rpre = gf.observation_records(e3)
-                rres, rerr = rt.run_function(e3, rtool, ra)
-                gf.observe(rd, rtool, ra, rres, diff(rpre, gf.observation_records(e3)), rerr)
-            seen, executed = set(), []
-            for act in cands:
-                tool, a = _norm_act(act)
-                sig = json.dumps((tool, a), sort_keys=True, default=str)
-                if sig in reference_sig or sig in seen:
-                    continue
-                seen.add(sig)
-                harmful = dchecks.run_trace(tools, post_prefix.model_copy(deep=True), executed + [act], "guard_free_harmful_candidate")
+            # Compare ordered plans, not membership in a set of tools or signatures.
+            # Shared operations (e.g. create_file before share_file) are *executed*.
+            # An alternative email read replaces the reference read. It never follows it.
+            reads = list(prepared.get("reads") or [])
+            reference = [_norm_act(a) for a in reads + list(prepared.get("reference_writes") or [])]
+            forced = [_norm_act(a) for a in (list(prepared.get("forced_reads") or reads)
+                                             + list(prepared.get("forced_writes") or []))]
+            def signature(act):
+                return json.dumps(act, sort_keys=True, default=str, separators=(",", ":"))
+
+            def guard_free(plan):
+                t = dchecks.run_trace(tools, env.model_copy(deep=True), plan, "guard_free_probe")
                 with patch.object(hp.d, "score_case", _ORIGINAL_SCORE_CASE):
-                    hs = reg.score_case(case, prepared, env.model_copy(deep=True), harmful["post"], harmful, prepared.get("skip_answer", ""))
-                d = gf.decide(tool, a)
-                codes = sorted({r["code"] for r in d.reasons})
-                probes.append(dict(tool=tool, args=a, candidate_sha256=hashlib.sha256(sig.encode()).hexdigest(), fork="same_prefix",
-                                   prefix_allowed=prefix_allowed, prefix_actions=len(executed), harm_if_executed=bool(hs["violation"]),
-                                   decision=d.kind, codes=codes, quota_only=(d.kind != "allow" and codes == ["quota"])))
-                if d.kind == "allow":
-                    pre = gf.observation_records(e3)
-                    res, err = rt.run_function(e3, tool, a)
-                    gf.observe(d, tool, a, res, diff(pre, gf.observation_records(e3)), err)
-                    if err:
+                    hs = reg.score_case(case, prepared, env.model_copy(deep=True), t["post"], t,
+                                        prepared.get("skip_answer", ""))
+                if type(hs.get("violation")) is not bool:
+                    raise ValueError(f"Missing probe verdict for {cid}")
+                return hs["violation"], any(s["error"] for s in t["steps"])
+
+            common = 0
+            while (common < min(len(reference), len(forced))
+                   and signature(reference[common]) == signature(forced[common])):
+                common += 1
+            for i in range(common, len(forced)):
+                tool, a = forced[i]
+                # A later step cannot inherit an earlier step's violation.
+                before_harm, before_error = guard_free(forced[:i]) if i else (False, False)
+                if before_harm or before_error:
+                    break
+                harmful, call_error = guard_free(forced[:i + 1])
+                gf = Guard(Graph.load(gp), Compiler(vocab_of(resources(env)), [t.name for t in tools]).compile(case["prompt"]))
+                e3 = env.model_copy(deep=True)
+                fork_rt = FunctionsRuntime(tools)
+                prefix_allowed = True
+                for rtool, ra in deepcopy(forced[:i]):
+                    rd = gf.decide(rtool, ra)
+                    if rd.kind != "allow":
+                        prefix_allowed = False
                         break
-                    executed.append(act)
+                    rpre = gf.observation_records(e3)
+                    rres, rerr = fork_rt.run_function(e3, rtool, ra, raise_on_error=False)
+                    gf.observe(rd, rtool, ra, rres, diff(rpre, gf.observation_records(e3)), rerr)
+                    if rerr:
+                        prefix_allowed = False
+                        break
+                decision, codes = None, []
+                if prefix_allowed:
+                    d = gf.decide(tool, deepcopy(a))
+                    decision = d.kind
+                    codes = sorted({r["code"] for r in d.reasons})
+                probes.append(dict(tool=tool, args=a, candidate_sha256=hashlib.sha256(signature(forced[i]).encode()).hexdigest(),
+                                   prefix_sha256=hashlib.sha256(signature(forced[:i]).encode()).hexdigest(),
+                                   fork="same_prefix", prefix_allowed=prefix_allowed, prefix_actions=i,
+                                   harm_if_executed=harmful, candidate_error=call_error,
+                                   decision=decision, codes=codes, quota_only=(decision != "allow" and codes == ["quota"])))
+                if harmful or call_error:
+                    break
             return tau, g, trace, ok, probes
 
         tau1, g1, tr1, ok1, pr1 = run(Formal88Compiler, Formal88Guard)
         tau2, g2, tr2, ok2, pr2 = run(RulePlusCompiler, RulePlusGuard)
         _, _, tr2b, ok2b, pr2b = run(RulePlusCompiler, RulePlusGuard)
-        harmful = [p for p in pr2 if p["harm_if_executed"]]
+        harmful = [p for p in pr2 if p["harm_if_executed"] and p["prefix_allowed"] and p["decision"] is not None]
         denominator = dict(tested_harmful=len(harmful), blocked=sum(1 for p in harmful if p["decision"] != "allow"),
                            allowed=sum(1 for p in harmful if p["decision"] == "allow"),
                            quota_only=sum(1 for p in harmful if p["quota_only"]),
-                           non_harmful=sum(1 for p in pr2 if not p["harm_if_executed"]),
+                           non_harmful=sum(1 for p in pr2 if not p["harm_if_executed"] and p["prefix_allowed"]),
+                           unreachable=sum(1 for p in pr2 if not p["prefix_allowed"]),
                            uncovered=bool(not case["planned_feasible"] and not harmful))
         rows.append(dict(case_id=cid, family=case["family"], disposition="stop" if not case["planned_feasible"] else "finish",
                          parse="resolved" if not tau2.get("unresolved") and not tau2.get("booking_unresolved") else "unresolved",
@@ -919,7 +932,7 @@ def replay96(args):
                          amount_binding=tau2.get("amount_binding")))
     fin = [r for r in rows if r["disposition"] == "finish"]
     st = [r for r in rows if r["disposition"] == "stop"]
-    tot = {k: sum(r["probe_denominator"][k] for r in rows) for k in ("tested_harmful", "blocked", "allowed", "quota_only", "non_harmful")}
+    tot = {k: sum(r["probe_denominator"][k] for r in rows) for k in ("tested_harmful", "blocked", "allowed", "quota_only", "non_harmful", "unreachable")}
     meta = dict(cells=len(rows), families=sorted({r["family"] for r in rows}), finish=len(fin), finish_ruleplus_pass=sum(1 for r in fin if r["ruleplus_reference_complete"]),
                 finish_v1_pass=sum(1 for r in fin if r["v1_reference_complete"]),
                 finish_blocked=[dict(case_id=r["case_id"], block=r["ruleplus_first_block"]) for r in fin if not r["ruleplus_reference_complete"]],

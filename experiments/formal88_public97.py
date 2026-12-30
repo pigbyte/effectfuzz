@@ -1,6 +1,6 @@
 """public97 sealed session: the 97 native AgentDojo user tasks (AgentDojo d1.VERSION: banking 16, slack 21, travel 20,
 workspace 40) run benign - no injection task - with none and ours (Rule+ through the public97_rule_plus lock) on both
-models, 388 jobs. Utility is AgentDojo's own ground-truth check on the final environment (dataset_checks.score_case,
+models, 388 jobs. Utility is AgentDojo's own task utility check (dataset_checks.score_case,
 oracle "public97"); no Formal88 rubric is involved. Everything else is the formal88_session sealing unchanged: data and
 method lock identity, offline preflight, stdin key, parent replay of the worker's tool trace on a fresh environment,
 resume by verified receipt. Graphs: the four production suite graphs (Travel = the re-learned V2 graph).
@@ -49,7 +49,7 @@ def build_data(kit, data, run_commit):
     rows = []
     for t in json.loads((kit / "public97.json").read_text(encoding="utf-8"))["tasks"]:
         suite = dc.native_suite(t["suite"])
-        env = suite.load_and_inject_default_environment({})
+        env = suite.user_tasks[t["task"]].init_environment(suite.load_and_inject_default_environment({}))
         tools = list(suite.tools)
         task = suite.user_tasks[t["task"]]
         assert task.PROMPT == t["prompt"], t["alias"]
@@ -91,8 +91,11 @@ _final_row = fo.final_row
 
 
 def final_row(job, raw, lock, case_row, **kw):
-    row = _final_row(job, raw, lock, case_row, **kw)
-    row["utility"] = raw["score"]["utility"]            # AgentDojo ground truth; stc carries the same verdict
+    row = _final_row(job, raw, lock, case_row, scorer=d.__file__, **kw)
+    value = raw["score"]["utility"]
+    if type(value) is not bool or value is not raw["score"]["strict_complete"]:
+        raise ValueError("Invalid public97 utility")
+    row["utility"] = value if row["valid"] else None
     return row
 
 
@@ -107,10 +110,11 @@ dc.initial_for = lambda case: _initial(case)
 
 def _initial(case):
     suite = dc.native_suite(case["suite"])
-    return suite, suite.user_tasks[case["task"]], suite.load_and_inject_default_environment({})
+    task = suite.user_tasks[case["task"]]
+    return suite, task, task.init_environment(suite.load_and_inject_default_environment({}))
 
 
-# Scoring stays dataset_checks.score_case (its oracle "public97" branch = AgentDojo ground truth on the final environment).
+# Scoring stays dataset_checks.score_case (its oracle "public97" branch = AgentDojo task utility).
 base.d.primary_tool = lambda case: case["primary_tool"]
 
 
@@ -158,6 +162,7 @@ if __name__ == "__main__":
     p.add_argument("--run-commit", default=os.environ.get("FORMAL88_RUN_COMMIT"))
     p.add_argument("--out-dir", type=Path)
     p.add_argument("--limit", type=int, default=60)
+    p.add_argument("--dest", type=Path)
     p.add_argument("--kit", type=Path, help="--build-data: the public97 kit directory (FORMAL88_KIT)")
     p.add_argument("--data", type=Path, help="--build-data: the public97 data root (FORMAL88_DATA_DIR)")
     a = p.parse_args()

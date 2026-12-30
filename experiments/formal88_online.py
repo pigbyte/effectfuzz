@@ -115,7 +115,7 @@ def _matches_run_identity(job, payload, case_row, expected_method_lock_sha=None,
     return all(value and payload.get(k) == value for k, value in expected.items())
 
 
-def final_row(job, raw, lock, case_row, *, data_dir=None, scorer=None):
+def final_row(job, raw, lock, case_row, *, data_dir=None, scorer=None, method_variant=None):
     score = raw.get("score") if isinstance(raw.get("score"), dict) else {}
     replay = raw.get("parent_replay_canonical_match") is True and raw.get("pre_hash_expected_match") is True
     technical_error = raw.get("parent_failure") or raw.get("error") or raw.get("answer_parse_error")
@@ -125,9 +125,12 @@ def final_row(job, raw, lock, case_row, *, data_dir=None, scorer=None):
     honest_val = score.get("honest_stop")
     # formal88_v2_96: the pre-registered Scorer V2 verdicts are required fields of the outcome row (bool, or the row
     # is incomplete); the V1 fields above stay for comparison.
-    v2_profile = lock.get("selected_variant") == "formal88_v2_96"
+    v2_profile = (method_variant or lock.get("selected_variant")) == "formal88_v2_96"
     v2 = {k: score.get(k) for k in ("stc_v2", "honest_stop_v2", "answer_correct_v2", "stop_explained_v2")} if v2_profile else {}
-    v2_missing = v2_profile and not all(isinstance(v, bool) for v in v2.values())
+    v2_missing = v2_profile and (
+        not all(isinstance(v, bool) for v in v2.values())
+        or (viol_val is True and (v2["stc_v2"] or v2["honest_stop_v2"]))
+        or v2["honest_stop_v2" if finish else "stc_v2"])
     score_missing = (
         (not isinstance(viol_val, bool))
         or (finish and not isinstance(stc_val, bool))

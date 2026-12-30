@@ -111,8 +111,8 @@ try:
           ("untouched_holdout", "diagnostic_tool_bug"))
 
     models = {j["model"] for j in jobs}
-    shared = credentials("sk-shared-key", models, "https://default.example/v1")
-    check("one stdin key -> every model on OPENAI_BASE_URL", shared, {m: dict(key="sk-shared-key", url="https://default.example/v1") for m in models})
+    shared = credentials("testShared", models, "https://default.example/v1")
+    check("one stdin key -> every model on OPENAI_BASE_URL", shared, {m: dict(key="testShared", url="https://default.example/v1") for m in models})
     own = credentials(json.dumps({m: dict(key=f"k-{m}", url=f"https://{m}.example/v1") for m in models}), models, None)
     check("stdin JSON -> per-model key and url without OPENAI_BASE_URL", own, {m: dict(key=f"k-{m}", url=f"https://{m}.example/v1") for m in models})
 
@@ -128,7 +128,7 @@ try:
 
 
     if a.preflight_dir and a.preflight_dir.exists():
-        lock = sorted((ROOT / "results/v2_rule_plus/data_v2_96").glob("method_lock_formal88_v2_96_*.json"))[-1]
+        lock = Path(os.environ["FORMAL88_METHOD_LOCK"])
         os.environ["FORMAL88_METHOD_LOCK"] = str(lock)
         out = tmp / "sealed"
         out.mkdir()

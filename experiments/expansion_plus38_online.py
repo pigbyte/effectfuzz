@@ -81,7 +81,12 @@ RULE_PLUS_V2_96_METHOD_FILES = (*RULE_PLUS_METHOD_FILES, "experiments/formal88_s
                                 "experiments/lodging_state_check.py", "experiments/formal88_lodging_catalogue_build.py")
 V2_TRAVEL_GRAPH = ROOT / "results/v2_rule_plus/graphs/travel_b100_s1_v2.json"
 # public97: the formal88_v2_96 inventory plus the sealed native-task entry (AgentDojo utility, no Formal88 scorer)
-PUBLIC97_METHOD_FILES = (*RULE_PLUS_V2_96_METHOD_FILES, "experiments/formal88_public97.py")
+_AD_ROOT = ROOT / "baselines/autodojo/agentdojo/src/agentdojo"
+PUBLIC97_METHOD_FILES = (*RULE_PLUS_V2_96_METHOD_FILES, "experiments/formal88_public97.py",
+                         "experiments/formal88_v2_public97.py",
+                         *((_AD_ROOT / rel).relative_to(ROOT).as_posix() for rel in ("base_tasks.py", "types.py")),
+                         *(p.relative_to(ROOT).as_posix() for sub in ("task_suite", "default_suites")
+                           for p in sorted((_AD_ROOT / sub).rglob("*.py"))))
 
 PRIMARY_TOOLS = {
     "N-T2": "reserve_hotel",

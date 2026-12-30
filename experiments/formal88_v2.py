@@ -57,7 +57,15 @@ sess.CASE_SET = {c["case_id"] for c in reg.cases()}
 sess.JOB_METHODS = tuple(ex.METHODS)
 _V2_EVAL_SPLITS = {c["case_id"]: c["evaluation_split"] for c in reg.cases()}
 assert set(_V2_EVAL_SPLITS.values()) <= {"untouched_holdout", "dev_exposed"}, "undeclared V2 evaluation split"
-sess.resolve_split = lambda row: _V2_EVAL_SPLITS[row["case_id"]]
+def _locked_split(row):
+    expected = _V2_EVAL_SPLITS[row["case_id"]]
+    # Job manifests do not duplicate the split. Case/outcome rows must contain it.
+    if "evaluation_split" in row and row["evaluation_split"] != expected:
+        raise ValueError(f"Unexpected V2 split for {row['case_id']}")
+    return expected
+
+
+sess.resolve_split = _locked_split
 # the independent checkpoint audit (second wave / supervised runner) resolves V2 rows through the same manifest;
 # Session.__init__ checks it against the locked cases88.jsonl
 import formal88_checkpoint_audit as ckpt  # noqa: E402

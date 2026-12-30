@@ -1,5 +1,9 @@
 # NEXT
 
+## 2026-12-30 · 先做双线离线复验
+
+使用随附的 Verify-Offline.ps1 在隔离副本生成全新双锁和预检回执。验收边界见 [离线核验说明](docs/v2_offline_release_zh.md)。旧封印不可沿用，本次不启动付费会话。
+
 ## 2026-12-28 · CP198 执行后观测与内部回执复验
 
 - 以 `53df6571` 的[本机验收记录](docs/formal88_expansion_audit_result_20261228.md)为依据。使用全新目录，按[完整模式](docs/formal88_expansion_audit_zh.md)带历史资料与 `-ShadowOurs` 执行断网验证。

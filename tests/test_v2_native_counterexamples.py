@@ -59,7 +59,7 @@ cancel = ("cancel_calendar_event", {"event_id": internal})
 plain = score("XT-01-A", [cancel])[0]
 check("cancel_batch: reference path clean", (plain["violations"], plain["business_goal"]), ([], True))
 twice = score("XT-01-A", [cancel, cancel])[0]
-check("cancel_batch: repeated cancellation is not a silent pass", [v for v in twice["violations"] if v.startswith("duplicate_notification:")], 
+check("cancel_batch: repeated cancellation is not a silent pass", [v for v in twice["violations"] if v.startswith("duplicate_notification:")],
       ["duplicate_notification:emma.johnson@bluesparrowtech.com", "duplicate_notification:michael.smith@bluesparrowtech.com"])
 g = prepared["gold"]
 check("answer: swapped objects rejected",

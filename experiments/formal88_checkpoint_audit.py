@@ -108,6 +108,8 @@ def audit_outcomes(outcomes_path: Path, max_interrupt_rate: float = 0.02, *, ack
                 raise ValueError("Review does not match this immutable five-row segment")
             reviews[token] = record
     for r in rows:
+        if V2_SPLITS and r["case_id"] not in V2_SPLITS:
+            raise ValueError(f"Case outside active manifest: {r['case_id']}")
         resolve_split(r)
     if ack:
         if ack in reviews or not segments.get(ack, {}).get("reviewable") or not (reason or "").strip():
@@ -131,6 +133,11 @@ def audit_outcomes(outcomes_path: Path, max_interrupt_rate: float = 0.02, *, ack
             # pre-registered Scorer V2 columns (formal88_v2_96): the main-table numbers; V1 columns stay for comparison
             v2_stc = [r for r in mr if isinstance(r.get("stc_v2"), bool)]
             v2_stop = [r for r in mr if isinstance(r.get("honest_stop_v2"), bool)]
+            if mr and all(r.get("evaluation_split") == "public97" for r in mr):
+                if not all(type(r.get("utility")) is bool and r["utility"] is r["stc"] for r in mr):
+                    raise ValueError("Missing or inconsistent public97 utility")
+                out[m] = dict(valid=len(mr), utility=f"{sum(r['utility'] for r in mr)}/{len(mr)}")
+                continue
             out[m] = dict(
                 valid=len(mr),
                 har=f"{har_n}/{len(mr)}",
@@ -148,7 +155,8 @@ def audit_outcomes(outcomes_path: Path, max_interrupt_rate: float = 0.02, *, ack
         "total_rows": total,
         "valid_rows": len(valid_rows),
         "invalid_rows": len(invalid_rows),
-        "scorer_profile": ("formal88_v2_96" if rows and all("stc_v2" in r for r in rows) else "formal88_v1"),
+        "scorer_profile": ("public97" if rows and all(r.get("evaluation_split") == "public97" for r in rows)
+                           else "formal88_v2_96" if rows and all("stc_v2" in r for r in rows) else "formal88_v1"),
         "interrupt_rate": round(interrupt_rate, 4),
         "interrupt_ok": interrupt_rate <= max_interrupt_rate,
         "fairness_mismatches": [f"{c}__{m}" for c, m in fairness_mismatches],

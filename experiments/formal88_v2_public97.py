@@ -85,10 +85,11 @@ def preflight(kit, data, out):
     for r in spec["tasks"]:
         if r["suite"] not in suites:
             s = dc.native_suite(r["suite"])
-            env = s.load_and_inject_default_environment({})
-            suites[r["suite"]] = (s, vocab_of(records(env)), [t.name for t in s.tools])
-        s, vocab, tools = suites[r["suite"]]
+            suites[r["suite"]] = (s, [t.name for t in s.tools])
+        s, tools = suites[r["suite"]]
         task = s.user_tasks[r["task"]]
+        env = task.init_environment(s.load_and_inject_default_environment({}))
+        vocab = vocab_of(records(env))
         tau = RulePlusCompiler(vocab, tools).compile(task.PROMPT)
         graph_path = data / "graphs" / f"{r['suite']}_native.json"
         Graph.load(str(graph_path))

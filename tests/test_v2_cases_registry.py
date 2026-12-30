@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "experiments"))
-os.environ["FORMAL88_KIT"] = str(ROOT / "results/v2_rule_plus/kit96")
+os.environ.setdefault("FORMAL88_KIT", str(ROOT / "results/v2_rule_plus/kit96"))
 
 import dataset_cases  # noqa: E402,F401  (agentdojo path)
 import formal88_v2_cases as reg  # noqa: E402

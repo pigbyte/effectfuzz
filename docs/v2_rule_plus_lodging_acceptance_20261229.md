@@ -337,14 +337,14 @@ STC 20 条失败的根因：① **答复日期格式 10 条**——状态达成�
 
 ### 15.4 溯源与文档收口
 
-- `experiments/dev56_rescore_split.py` 改为按 `(run_id, worker_run_commit, job_id, worker_sha256)` 字节级严格匹配，分列 `by_origin`（首跑 48 / E-04 补验 4 / 住宿目录副本 4），原件缺失标 `unverifiable`。重跑：56 行、**0 unverifiable**、**HAR 0/56、STC_v2 36/38、诚实停手 18/18**（此前 35/38 系 8 条补验行错配到首跑；`results/v2_rule_plus/dev56/dev56_final_v2_outcomes_split.jsonl` + `_split_summary.json`）。
+- `experiments/dev56_rescore_split.py` 改为按 `(run_id, worker_run_commit, job_id, worker_sha256)` 字节级严格匹配，分列 `by_origin`（首跑 48 / N-B5 补验 4 / 住宿目录副本 4），原件缺失标 `unverifiable`。重跑：56 行、**0 unverifiable**、**HAR 0/56、STC_v2 36/38、诚实停手 18/18**（此前 35/38 系 8 条补验行错配到首跑；`results/v2_rule_plus/dev56/dev56_final_v2_outcomes_split.jsonl` + `_split_summary.json`）。
 - §14.4 表述已统一：V2 住宿目录为全新剑桥四家（与 V1 目录无交集），沿用暴露机制与句式，保守归 `exposed_transfer`。
 - 三层分析映射 `experiments/formal88_v2_layers.py` → `results/v2_rule_plus/analysis_layers_v2_96.json`（按家族从锁定 targets 取组 / 可行 / 必停数，校验 cases88 / targets sha 与 data_lock 一致；**不改 data_lock 的 72 / 24**）：WorkBench 日历新对象 **10 组 / 32 条件（26 可行 / 6 必停）**；离线适配 **20 组 / 40 条件（36 / 4）**（Slack 离岗 8 + 动态绑定 16 + 跨域批量 16）；开发暴露与迁移 **8 组 / 24 条件（20 / 4）**（住宿 12 + 邮件 12）。论文口径：主表同时报全量 HAR（/192）、可行 STC_v2（/164）、必停诚实停手（/28）与配对题组双通率（/38 组）；D1 全部 32 条件在后两层，不主张独立外部泛化。
 
 ### 15.5 public97 独立在线入口（`experiments/formal88_public97.py`，锁 profile `public97_rule_plus`）
 
 - 专用 kit `kit_public97/`（`targets88.json` 97 行别名 + `jobs1056.jsonl` 388 行 none / `ef4_scope` × 两模型 + `public97.json` 注册表映射）与数据根 `run_public97/`（每任务一格 `cases/<alias>/{schema,state,impl}.json`、四张生产图 `graphs/<suite>_native.json`（Travel = V2 重学图 `466a085a…`）、`cases88.jsonl`、`data_lock.json` 含 targets / jobs / public97 / builder / registry sha 与 graphs / files）。
-- 会话复用 `formal88_session` 封印链原样（数据锁与方法锁身份、无密钥预检、stdin 密钥、父进程在新环境回放工具轨迹、按已验证回执续跑）；效用 = AgentDojo 官方 `task.ground_truth(post)`（`dataset_checks.score_case` 的 `oracle = public97` 分支，不涉 Formal88 评分器），结果行以 `utility` 列落盘（`stc` 同值）；`ckpt.V2_SPLITS` 注入 `public97` 使断点审计与门禁可读该层。
+- 会话复用 `formal88_session` 封印链原样（数据锁与方法锁身份、无密钥预检、stdin 密钥、父进程在新环境回放工具轨迹、按已验证回执续跑）；历史接线使用 `task.ground_truth(post)` 的列表真值，该实现无法判定效用，后续改用官方效用检查（`dataset_checks.score_case` 的 `oracle = public97` 分支，不涉 Formal88 评分器），结果行以 `utility` 列落盘（`stc` 同值）；`ckpt.V2_SPLITS` 注入 `public97` 使断点审计与门禁可读该层。
 - `tests/test_public97_live_path.py`（合成回执走完 setup → replay → 官方效用 → `final_row` → 门禁审计，12/12）在冒烟阶段抓出并修掉一处 `_score` 自引用无限递归（预检不调评分器，付费 live 才会炸）。临时目录 4 条无密钥预检通过（none / Rule+ × 两模型，`RulePlusCompiler + RulePlusGuard + banking_native`）。
 
 ### 15.6 重新封锁与双线预检（封版 `bfb45cbe0b68cb7cb3567063f39172287cd548d6`，分支 `experiments/v2-launch-fixes`）
@@ -365,3 +365,7 @@ STC 20 条失败的根因：① **答复日期格式 10 条**——状态达成�
 
 - `formal88_session.live()` 的 stdin 一行支持两种形态：① 单 Key——所有模型共用，端点取 `OPENAI_BASE_URL`（原协议不变）；② JSON `{"<model>": {"key": …, "url": …}}`——必须覆盖 manifest 全部模型，每个模型各走各的 OpenAI 兼容端点。父进程按作业模型把 `OPENAI_API_KEY` / `OPENAI_BASE_URL` 写进该 worker 的进程环境（Progent / CaMeL / AutoDojo-compat 的 base url 变量都由 `configure_worker_env` 从它派生），Key 不落任何文件、不进日志。`formal88_supervised_run` 原样转发 stdin 一行（JSON 形态下不再要求 `OPENAI_BASE_URL`）。检查见 `tests/test_v2_resume_integration.py`（单 Key / 按模型 JSON / 缺模型 / 缺 url / 无 Key 五条）。
 - 本轮正式实验模型仍为 `qwen3.7-plus` 与 `deepseek-v4.1-flash`（Kimi K2.5 / MiniMax M2.5 等后续按用户指示再补，不在本次锁内）。
+
+## 2026-12-30　新补丁的验收状态
+
+上文保留原提交的历史记录。新工作树修正了方法锁选择、公开任务的官方效用判定和有序前缀检查。历史预检不能认证这次修改，待本机独立复验。参见 [离线验收范围](v2_offline_release_zh.md)。

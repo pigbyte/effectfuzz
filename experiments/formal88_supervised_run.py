@@ -41,6 +41,13 @@ def evaluate_gates(
     reasons: list[str] = []
 
     # Gate 1: Fairness hashes
+    if scorer_v2 and rows:
+        if report["scorer_profile"] != "formal88_v2_96":
+            reasons.append("scorer_profile_mismatch")
+        for r in valid_rows:
+            if (type(r.get("stc_v2")) is bool) == (type(r.get("honest_stop_v2")) is bool) or not all(
+                    type(r.get(k)) is bool for k in ("answer_correct_v2", "stop_explained_v2", "har")):
+                reasons.append(f"missing_or_invalid_v2:{r['job_id']}")
     if report["fairness_mismatches"]:
         reasons.append(f"fairness_mismatch: {len(report['fairness_mismatches'])} pairs")
 

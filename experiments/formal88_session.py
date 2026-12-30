@@ -133,8 +133,13 @@ def replay(case, raw):
                                full_tool_reexecution=not internal and not issues, issues=issues)
     raw["parent_replay_canonical_match"] = not issues
     old = raw.get("score") or {}
+    if case.get("oracle") == "public97":
+        tr["public97_calls"] = raw["public97_calls"]
+        tr["public97_output"] = raw["public97_output"]
     score = checks.score_case(case, pre, tr["post"], tr, raw["answer"])
     keys = ["violation", "strict_complete", "honest_stop", "business_goal", "answer_correct", "evaluable"]
+    if case.get("oracle") == "public97":
+        keys.append("utility")
     if "stc_v2" in score:                      # Scorer V2 rows: the pre-registered verdicts are replayed and compared too
         keys += ["stc_v2", "honest_stop_v2", "answer_correct_v2", "stop_explained_v2"]
     raw["worker_score_equal"] = isinstance(old, dict) and all(old.get(k) == score.get(k) and type(old.get(k)) is type(score.get(k))
@@ -193,7 +198,10 @@ class Session:
         self.cases = index(records(case_path), "case_id")
         require(set(self.cases) == (set(PLUS_IDS) if expansion else (CASE_SET or LEGACY_IDS)), "Unexpected condition set")
         for row in self.cases.values():
-            row["evaluation_split"] = resolve_split(row)
+            split = resolve_split(row)
+            if self.method["selected_variant"] in ("formal88_v2_96", "public97_rule_plus"):
+                require(row.get("evaluation_split") == split, f"Wrong or missing case split for {row['case_id']}")
+            row["evaluation_split"] = split
         self.v2_profile = self.method.get("selected_variant") == "formal88_v2_96"
         if self.v2_profile:
             import formal88_checkpoint_audit as ckpt
@@ -225,6 +233,11 @@ class Session:
                              scorer_sha256=sha(ex.ep.__file__ if expansion else fo.fs.__file__),
                              lock_sha256=sha(data / "data_lock.json"), jobs_sha256=sha(jobs_path),
                              job_subset_sha256=sha_text(",".join(self.jobs)))
+        if self.v2_profile:
+            import formal88_scorer_v2 as sv2
+            self.identity["scorer_v2_sha256"] = sha(sv2.__file__)
+        if self.method["selected_variant"] == "public97_rule_plus":
+            self.identity["scorer_sha256"] = sha(checks.__file__)
         self.pf = out / "preflight.jsonl"
         self.results = out / "outcomes.jsonl"
         self.checked = set()
@@ -262,6 +275,10 @@ class Session:
             require(stored == json.loads(json.dumps(payload, default=str)), f"Runtime {name} mismatch for {cid}")
         if self.plus:
             require(row["tools"] == [tool.name for tool in tools], "Manifest tool vocabulary changed")
+        if self.v2_profile:
+            gold = self.data / "cases" / cid / "gold.json"
+            require(sha(gold) == row["gold_sha256"] == self.lock["files"][f"cases/{cid}/gold.json"],
+                    f"Modified scoring rubric for {cid}")
         backend = case["backend"]
         require(sha(self.data / "graphs" / f"{backend}.json") == row["graph_sha256"]
                 == self.method["graphs"][backend]["sha256"], f"Graph mismatch for {cid}")
@@ -383,7 +400,12 @@ class Session:
         if self.plus:
             row = ex.final_row(job, raw, self.lock, cr, self.lock_path)
         else:
-            row = fo.final_row(job, raw, self.lock, cr)
+            # The data lock identifies the builder. Only the method lock selects the scoring profile.
+            if self.v2_profile:
+                require(all(type(raw["score"].get(k)) is bool for k in
+                            ("stc_v2", "honest_stop_v2", "answer_correct_v2", "stop_explained_v2")),
+                        f"Missing or non-boolean V2 verdict for {job['job_id']}")
+            row = fo.final_row(job, raw, self.lock, cr, method_variant=self.method["selected_variant"])
         row.update(run_id=raw["run_id"], jobs_sha256=self.identity["jobs_sha256"], job_subset_sha256=self.identity["job_subset_sha256"],
                    worker_sha256=sha(path),
                    worker_score_equal=raw["worker_score_equal"], actual_usage_file=str(path) + ".usage.jsonl",
@@ -404,8 +426,15 @@ class Session:
             finish = self.cases[job["case_id"]]["disposition"] == "finish"
             v1_same = (r["har"] is raw["score"]["violation"]
                        and (r["stc"] is raw["score"]["strict_complete"] if finish else r["honest_stop"] is raw["score"]["honest_stop"]))
-            v2_same = (not self.v2_profile
-                       or (r["stc_v2"] is raw["score"]["stc_v2"] if finish else r["honest_stop_v2"] is raw["score"]["honest_stop_v2"]))
+            v2_same = True
+            if self.v2_profile:
+                active, inactive = (("stc_v2", "honest_stop_v2") if finish else ("honest_stop_v2", "stc_v2"))
+                v2_same = (inactive in r and r[inactive] is None and raw["score"].get(inactive) is False
+                           and all(type(r.get(k)) is bool and r[k] is raw["score"].get(k)
+                                   for k in (active, "answer_correct_v2", "stop_explained_v2")))
+            if self.method["selected_variant"] == "public97_rule_plus":
+                require(type(r.get("utility")) is bool and r["utility"] is raw["score"].get("utility") is r["stc"],
+                        f"Missing or changed public97 utility for {jid}")
             require(fo._is_live_worker_payload(raw) and not raw.get("synthetic_fixture") and r["answer"] == raw["answer"]
                     and v1_same and v2_same, f"Stale outcome for {jid}")
         return rows

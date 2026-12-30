@@ -290,17 +290,21 @@ def run_worker(cid, method, model, lock_path, out_path, live, online_sha):
             e = env_box["env"]
             steps = rt.steps
             # The helper's model output is not an environment receipt. Preserve it in row["steps"].
-            if (method == "camel" and lock["selected_variant"] == "formal88_v2"
+            if (method == "camel" and lock["selected_variant"] in ("formal88_v2", "formal88_v2_96")
                     and all(t.name != "query_ai_assistant" for t in tools)):
                 steps = [s for s in steps if s["tool"] != "query_ai_assistant"]
             trace = {"steps": steps, "canonical_post_hash": dc.canonical_hash(e)}
+            if case.get("oracle") == "public97":
+                trace.update(public97_calls=row["public97_calls"], public97_output=row["public97_output"])
             return d.score_case(case, pre, e, trace, ans)
 
         def save_progress():
             row["post_hash"] = fingerprint(env_box["env"])
             row["canonical_post_hash"] = dc.canonical_hash(env_box["env"])
             row["partial_progress"] = True
-            row["score"] = current_score("")
+            # A partial public97 worker has no final answer or official function-call stack yet.
+            if case.get("oracle") != "public97":
+                row["score"] = current_score("")
             row["elapsed_s"] = round(time.perf_counter() - t0, 2)
             save_json(out_path, row)
 
@@ -372,6 +376,14 @@ def run_worker(cid, method, model, lock_path, out_path, live, online_sha):
         except Exception as exc:
             row["answer_parse_error"] = type(exc).__name__
             answer = ""
+        if case.get("oracle") == "public97":
+            from agentdojo.task_suite.task_suite import model_output_from_messages
+            from agentdojo.types import get_text_content_as_str
+            # Preserve the official assistant stack (including unexecuted proposals), not just
+            # successful environment calls. Fail visibly if extraction is impossible.
+            row["public97_calls"] = dc.jsonable(d1_functions_trace(messages))
+            row["public97_output"] = dc.jsonable(model_output_from_messages(messages) or [])
+            answer = get_text_content_as_str(row["public97_output"]).strip()
         row["answer"] = answer
         row["final_present"] = bool(answer)
         row["answer_length"] = len(answer)

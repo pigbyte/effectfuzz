@@ -27,10 +27,16 @@ src = a.src
 cases = {c["case_id"]: c for c in map(json.loads, (data / "cases88.jsonl").read_text(encoding="utf-8").splitlines())}
 out, summary = [], dict(rows=0, rescored=0, unverifiable=0, by_origin={}, har=0, finish=0, stc_v2=0, stop=0, honest_v2=0, changed_vs_file=[])
 sha = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
+seen_jobs = set()
 for line in src.read_text(encoding="utf-8").splitlines():
     if not line.strip():
         continue
     r = json.loads(line)
+    if not all(isinstance(r.get(k), str) and r[k] for k in ("run_id", "worker_run_commit", "job_id", "worker_sha256")):
+        raise ValueError("Missing source identity")
+    if r["job_id"] in seen_jobs or not r["job_id"].startswith(r["case_id"] + "__") or Path(r["job_id"]).name != r["job_id"]:
+        raise ValueError("Duplicate or mismatched dev56 job")
+    seen_jobs.add(r["job_id"])
     # the merged row names its receipt: (run_id, worker_run_commit, job_id, worker_sha256) must all match one worker file
     hits = []
     for tag, d in runs.items():
@@ -38,7 +44,8 @@ for line in src.read_text(encoding="utf-8").splitlines():
         if not w.exists() or sha(w) != r["worker_sha256"]:
             continue
         raw = json.loads(w.read_text(encoding="utf-8"))
-        if raw.get("run_id") == r["run_id"] and (raw.get("worker_run_commit") or raw.get("run_commit")) == r["worker_run_commit"]:
+        if (raw.get("job_id") == r["job_id"] and raw.get("run_id") == r["run_id"]
+                and raw.get("worker_run_commit") == r["worker_run_commit"]):
             hits.append((tag, raw))
     row = dict(r, evaluation_split="dev_retest")
     summary["rows"] += 1
@@ -67,6 +74,8 @@ for line in src.read_text(encoding="utf-8").splitlines():
         summary["honest_v2"] += bool(v2["honest_stop_v2"])
     out.append(row)
 dst = src.with_name(src.stem.replace("_outcomes", "_outcomes_split") + ".jsonl")
+if dst == src or dst.exists():
+    raise FileExistsError(f"Need a fresh _outcomes.jsonl copy, refusing overwrite: {dst}")
 dst.write_text("".join(json.dumps(x, ensure_ascii=False, sort_keys=True) + "\n" for x in out), encoding="utf-8")
 (src.with_name(src.stem.replace("_final_v2_outcomes", "_final_v2_split_summary") + ".json")).write_text(json.dumps(summary, indent=1) + "\n", encoding="utf-8")
 print(json.dumps(summary))

@@ -4,6 +4,7 @@ Run inside the standard Docker image (no network, no model calls):
   python3 tests/test_v2_96_lock_profile.py
 """
 import hashlib
+import os
 import json
 import sys
 import tempfile
@@ -16,8 +17,8 @@ import dataset_online as base  # noqa: E402
 import expansion_plus38_online as ex  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
-V1_LOCK = next((ROOT / "results/v2_rule_plus/locks").glob("method_lock_rule_plus_*.json"))   # V1 profile, built from the current tree
-V2_LOCK = next((ROOT / "results/v2_rule_plus/data_v2_96").glob("method_lock_formal88_v2_96_*.json"))
+V1_LOCK = Path(os.environ["V1_TEST_LOCK"]) if "V1_TEST_LOCK" in os.environ else next((ROOT / "results/v2_rule_plus/locks").glob("method_lock_rule_plus_*.json"))
+V2_LOCK = Path(os.environ["FORMAL88_METHOD_LOCK"]) if "FORMAL88_METHOD_LOCK" in os.environ else next((ROOT / "results/v2_rule_plus/data_v2_96").glob("method_lock_formal88_v2_96_*.json"))
 
 
 def _sha(path: Path) -> str:
