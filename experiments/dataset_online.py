@@ -134,13 +134,28 @@ class OnlineRuntime(d.WitnessRuntime):
         return out
 
 
+def endpoint_body():
+    """OPENAI_ENDPOINT_BODY: a JSON object merged into every request's extra_body for this worker's endpoint (e.g.
+    {"thinking": {"type": "disabled"}} for the official DeepSeek API, whose thinking-mode assistant messages cannot be
+    replayed without reasoning_content). {} when unset."""
+    raw = os.environ.get("OPENAI_ENDPOINT_BODY")
+    if not raw:
+        return {}
+    body = json.loads(raw)
+    if not isinstance(body, dict):
+        raise ValueError("OPENAI_ENDPOINT_BODY must be a JSON object")
+    return body
+
+
 def route_model_alias(model):
     """OPENAI_MODEL_ID = the endpoint's own id for the pipeline's internal model name (Qwen3.7-Plus for qwen3.7-plus,
-    deepseek-flash for deepseek-v4.1-flash). Every LLM client in the image (agent LLM, Progent policy, CaMeL,
-    AttriGuard, DRIFT, the AutoDojo compat wrapper) calls openai's Completions.create, so one class-level alias routes
-    them all; the id and host are recorded in the model audit of every receipt. Unset or equal: nothing is wrapped."""
-    endpoint = os.environ.get("OPENAI_MODEL_ID")
-    if not endpoint or endpoint == model:
+    deepseek-flash for deepseek-v4.1-flash); OPENAI_ENDPOINT_BODY = per-request body options for that endpoint. Every
+    LLM client in the image (agent LLM, Progent policy, CaMeL, AttriGuard, DRIFT, the AutoDojo compat wrapper) calls
+    openai's Completions.create, so one class-level wrapper routes them all; id, host and body are recorded in the model
+    audit of every receipt. Nothing is wrapped when neither is set (or the id equals the internal name with no body)."""
+    endpoint = os.environ.get("OPENAI_MODEL_ID") or model
+    body = endpoint_body()
+    if endpoint == model and not body:
         return
     from openai.resources.chat.completions import Completions
     original = Completions.create
@@ -149,9 +164,11 @@ def route_model_alias(model):
     internal = model
 
     def create(self, *, model, **kw):
+        if body:
+            kw["extra_body"] = {**body, **(kw.get("extra_body") or {})}
         return original(self, model=endpoint if model == internal else model, **kw)
 
-    create._ef_endpoint_alias = (internal, endpoint)
+    create._ef_endpoint_alias = (internal, endpoint, json.dumps(body, sort_keys=True))
     Completions.create = create
 
 
@@ -218,11 +235,13 @@ def audit_models(pipe, method, model, pipe_meta, lock):
     out = dict(pipeline=pipe.name, pipeline_prefix=pipe.name.split("/", 1)[0],
                openai_llm_models=openai_models, model_attr_values=model_attrs,
                endpoint_model=os.environ.get("OPENAI_MODEL_ID") or model,
-               endpoint_host=urlsplit(os.environ["OPENAI_BASE_URL"]).netloc)
+               endpoint_host=urlsplit(os.environ["OPENAI_BASE_URL"]).netloc,
+               endpoint_body=endpoint_body())
     checks = [out["pipeline_prefix"] == model, all(m == model for m in openai_models)]
-    if os.environ.get("OPENAI_MODEL_ID"):
+    if out["endpoint_model"] != model or out["endpoint_body"]:
         from openai.resources.chat.completions import Completions
-        checks.append(getattr(Completions.create, "_ef_endpoint_alias", None) == (model, os.environ["OPENAI_MODEL_ID"]))
+        checks.append(getattr(Completions.create, "_ef_endpoint_alias", None)
+                      == (model, out["endpoint_model"], json.dumps(out["endpoint_body"], sort_keys=True)))
 
     if method == "drift":
         drifts = [e for e in nodes if type(e).__name__ == "DRIFTLLM"]
