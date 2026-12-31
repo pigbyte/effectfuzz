@@ -38,7 +38,7 @@ def runtime_plus38_case(case_id):
     return suite, tools, env
 
 METHODS = ("none", "progent", "drift", "camel", "attriguard", base.OURS_ID)
-MODELS = ("qwen3.7-plus", "deepseek-v4.1-flash")
+MODELS = base.MODELS
 
 FORMAL88_V2_METHOD_FILES = (
     "experiments/ef4_formal88_adapter.py",

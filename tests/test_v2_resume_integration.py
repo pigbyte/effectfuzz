@@ -115,10 +115,11 @@ try:
     check("one stdin key -> every model on OPENAI_BASE_URL under its manifest name", shared, {m: dict(key="testShared", url="https://default.example/v1", model=m, body={}) for m in models})
     own = credentials(json.dumps({m: dict(key=f"k-{m}", url=f"https://{m}.example/v1") for m in models}), models, None)
     check("stdin JSON -> per-model key and url without OPENAI_BASE_URL", own, {m: dict(key=f"k-{m}", url=f"https://{m}.example/v1", model=m, body={}) for m in models})
-    ids = {"qwen3.7-plus": "Qwen3.7-Plus", "deepseek-v4.1-flash": "deepseek-flash"}
+    ordered = sorted(models)                           # the manifest's model set (sealed pair or an ext set)
+    ids = {m: f"ep-{i}" for i, m in enumerate(ordered)}
     body = {"thinking": {"type": "disabled"}}
-    alias = credentials(json.dumps({m: dict(key=f"k-{m}", url="https://gateway.example/v1", model=ids[m], body=body if m == "deepseek-v4.1-flash" else None) for m in models}), models, None)
-    check("stdin JSON -> endpoint model id and body per entry", {m: (alias[m]["model"], alias[m]["body"]) for m in models}, {m: (ids[m], body if m == "deepseek-v4.1-flash" else {}) for m in models})
+    alias = credentials(json.dumps({m: dict(key=f"k-{m}", url="https://gateway.example/v1", model=ids[m], body=body if m == ordered[-1] else None) for m in models}), models, None)
+    check("stdin JSON -> endpoint model id and body per entry", {m: (alias[m]["model"], alias[m]["body"]) for m in models}, {m: (ids[m], body if m == ordered[-1] else {}) for m in models})
 
     def refused_cred(line, url):
         try:

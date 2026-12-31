@@ -128,7 +128,7 @@ with outcomes.open("w", encoding="utf-8") as stream:
 gate = evaluate_gates(outcomes)
 report = ckpt.audit_outcomes(outcomes)
 check("stop gates evaluate on public97 rows", gate["passed"] is True and "public97" in report["summary_by_split"]
-      and report["scorer_profile"] == "public97" and report["summary_all"]["none"]["utility"] == "0/1")
+      and report["scorer_profile"] == "public97" and report["summary_all"]["none"]["utility"] == f"0/{len(runner.ex.MODELS)}")
 for path in scratch:
     path.unlink()
 tmp.cleanup()

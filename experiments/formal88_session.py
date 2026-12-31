@@ -183,19 +183,23 @@ def pending_jobs(jobs, done):
 
 def credentials(line, models, default_url):
     """stdin carries either one key shared by every model (base URL = OPENAI_BASE_URL) or a JSON object
-    {model: {"key": ..., "url": ..., "model": ..., "body": ...}} naming every model of the manifest, so each model can
-    sit on its own OpenAI-compatible endpoint under the endpoint's own model id (optional "model"; default = the
-    manifest name) with per-request body options (optional "body" object, e.g. thinking disabled). The values stay in
-    process memory and the worker environment, never in a file."""
+    {model: {"key": ..., "url": ..., "model": ..., "body": ..., "drop": ...}} naming every model of the manifest, so
+    each model can sit on its own OpenAI-compatible endpoint under the endpoint's own model id (optional "model";
+    default = the manifest name) with per-request body options (optional "body" object, e.g. thinking disabled) and
+    request arguments the endpoint rejects (optional "drop" list, e.g. ["temperature"]). The values stay in process
+    memory and the worker environment, never in a file."""
     if line.startswith("{"):
         per_model = json.loads(line)
         require(isinstance(per_model, dict) and set(per_model) == set(models)
                 and all(isinstance(c, dict) and c.get("key") and c.get("url")
                         and (c.get("model") is None or (isinstance(c["model"], str) and c["model"]))
-                        and (c.get("body") is None or isinstance(c["body"], dict)) for c in per_model.values()),
+                        and (c.get("body") is None or isinstance(c["body"], dict))
+                        and (c.get("drop") is None or (isinstance(c["drop"], list) and c["drop"]
+                                                       and all(isinstance(x, str) and x for x in c["drop"])))
+                        for c in per_model.values()),
                 "One key and url per model on stdin")
-        return {m: dict(key=c["key"], url=c["url"], model=c.get("model") or m, body=c.get("body") or {})
-                for m, c in per_model.items()}
+        return {m: dict(key=c["key"], url=c["url"], model=c.get("model") or m, body=c.get("body") or {},
+                        **({"drop": tuple(c["drop"])} if c.get("drop") else {})) for m, c in per_model.items()}
     require(line and default_url, "Missing API key on stdin or OPENAI_BASE_URL")
     return {m: dict(key=line, url=default_url, model=m, body={}) for m in models}
 
@@ -538,8 +542,11 @@ class Session:
             c = creds[job["model"]]
             env = dict(os.environ, OPENAI_API_KEY=c["key"], OPENAI_BASE_URL=c["url"], OPENAI_MODEL_ID=c["model"])
             env.pop("OPENAI_ENDPOINT_BODY", None)
+            env.pop("OPENAI_ENDPOINT_DROP", None)
             if c["body"]:
                 env["OPENAI_ENDPOINT_BODY"] = json.dumps(c["body"], sort_keys=True)
+            if c.get("drop"):
+                env["OPENAI_ENDPOINT_DROP"] = ",".join(c["drop"])
             try:
                 proc = subprocess.run(cmd, stdin=subprocess.DEVNULL, env=env,
                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=1200)
