@@ -108,11 +108,12 @@ def main():
     outcomes = {r["job_id"]: r for r in rows(pf / "outcomes.jsonl")} if (pf / "outcomes.jsonl").exists() else {}
     outcomes_sha = sha(pf / "outcomes.jsonl") if (pf / "outcomes.jsonl").exists() else hashlib.sha256(b"").hexdigest()
     original_rows = rows(pf / "outcomes.jsonl")
-    # Jobs an earlier segment did not finish (deferred under its scheduling policy) may sit between settled ones.
-    order = {j["job_id"]: i for i, j in enumerate(jobs)}
-    require(all(r["job_id"] in order for r in original_rows), "Earlier outcome outside the manifest")
-    positions = [order[r["job_id"]] for r in original_rows]
-    require(all(a < b for a, b in zip(positions, positions[1:])), "Earlier outcomes are not distinct manifest jobs in order")
+    # Jobs an earlier segment re-issued after a failed attempt settle later than their manifest position, so the ledger
+    # is only required to hold distinct manifest jobs; it keeps its own (collection) order, which the empty-answer
+    # streaks of the continued gate are computed over.
+    order = {j["job_id"] for j in jobs}
+    require(all(r["job_id"] in order for r in original_rows) and len({r["job_id"] for r in original_rows}) == len(original_rows),
+            "Earlier outcomes are not distinct manifest jobs")
 
     review, reaudited, excluded, counts = [], [], [], {}
     for job in jobs:
@@ -168,10 +169,14 @@ def main():
     counts["remaining"] = total - settled
     require(settled + counts["remaining"] == total and len(reaudited) + sum(1 for e in excluded if e["status"] == "technical_interruption") == settled,
             "Recovery partition is not complete")
+    # The earlier segment's collection order first (its file order), then any settled job without an original row.
+    reaudited = {r["job_id"]: r for r in reaudited}
+    source_order = [r["job_id"] for r in original_rows if r["job_id"] in reaudited]
+    reaudited_rows = [reaudited[jid] for jid in source_order + [jid for jid in reaudited if jid not in source_order]]
     source_review = a.out / "review_table.jsonl"
     a.out.mkdir(parents=True)
     with (a.out / "outcomes_segment1_reaudited.jsonl").open("x", encoding="utf-8") as f:
-        for row in reaudited:
+        for row in reaudited_rows:
             f.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
     with source_review.open("x", encoding="utf-8") as f:
         for entry in review:
@@ -186,7 +191,8 @@ def main():
     summary = dict(line=line, source_root=str(a.segment1_root), source_commit=old["worker_run_commit"],
                    source_preflight_lock_sha256=a.expect_preflight_lock, source_outcomes_sha256=outcomes_sha,
                    freeze_sha256=freeze_sha, frozen_files=len(manifest), counts=counts,
-                   usable_rows=len(reaudited), audit_run_commit=s.identity["worker_run_commit"],
+                   usable_rows=len(reaudited_rows), audit_run_commit=s.identity["worker_run_commit"],
+                   reaudited_order="segment1 outcomes file order, then settled jobs without an original row",
                    audit_method_lock_sha256=s.identity["method_lock_sha256"], audit_scorer_sha256=s.identity["scorer_sha256"],
                    outcomes_sha256=sha(a.out / "outcomes_segment1_reaudited.jsonl"), review_sha256=sha(source_review),
                    recovery_manifest=dict(path=str(recovery_path), sha256=digest, first_remaining=rec["first_remaining"],
