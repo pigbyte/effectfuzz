@@ -42,13 +42,14 @@ def locked_session(audit):
     return session, api, pin, queue
 
 
-def run(previous, audit, out):
+def run(previous, audit, out, intermediate=None):
     base.forbid_network()
     check(__debug__, "Do not disable assertions")
     check(not any(os.environ.get(k) for k in ("OPENAI_API_KEY", "GPT_KEY", "CLAUDE_KEY", "QWEN_KEY", "DS_KEY", "DASHSCOPE_API_KEY")),
           "Run without credentials")
-    check(not out.exists() and not any(out.is_relative_to(p) for p in (ROOT, audit, previous)),
-          "Choose a new output directory outside both audit roots and the checkout")
+    roots = [p for p in (previous, intermediate, audit) if p is not None]
+    check(not out.exists() and not any(out.is_relative_to(p) for p in (ROOT, *roots)),
+          "Choose a new output directory outside every audit root and the checkout")
     session, api, pin, queue = locked_session(audit)
     seal = read(audit / "segment1/mechanism/summary.json")
     candidates = [p for p in queue.parent.glob("*.jsonl") if digest(p) == seal["outcomes_sha256"]]
@@ -66,6 +67,12 @@ def run(previous, audit, out):
     rows = api.index(prior + current, "job_id")
     check(set(old) == {r["job_id"] for r in prior} and len(prior) == len(old) and set(new) <= set(session.jobs)
           and not set(new) & set(old), "Incomplete or unexpected matrix")
+    # every earlier row names the commit it was collected at; that commit selects the frozen root holding its receipt
+    commits = {seal["source_commit"]: previous}
+    if seal.get("intermediate"):
+        check(intermediate is not None and seal["intermediate"]["commit"] not in commits, "Intermediate segment root required")
+        commits[seal["intermediate"]["commit"]] = intermediate
+    check(all(r["worker_run_commit"] in commits for r in prior), "Earlier row collected at an unknown commit")
     for previous_rows in (prior, None):
         if previous_rows is None and not current:
             continue
@@ -81,14 +88,13 @@ def run(previous, audit, out):
             entry = ledger.get(jid)
             gaps.append(dict(job_id=jid, model=job["model"], method=job["method"], case_id=job["case_id"],
                              ledger=None if entry is None else {k: entry.get(k) for k in ("count", "class")},
-                             archived_attempts=len(list((audit / "mechanism/preflight/interrupted_attempts" / jid).glob("attempt_*")))
-                             if (audit / "mechanism/preflight/interrupted_attempts" / jid).exists() else 0))
+                             archived_attempts=sum(len(list((r / "mechanism/preflight/interrupted_attempts" / jid).glob("attempt_*")))
+                                                   for r in roots if (r / "mechanism/preflight/interrupted_attempts" / jid).exists())))
             continue
         is_old, row = jid in old, rows[jid]
         if is_old:
-            check(old[jid]["status"] == "verified" and row["worker_sha256"] == old[jid]["worker_sha256"]
-                  and row["worker_run_commit"] == seal["source_commit"], "Unsealed prior row " + jid)
-        path = (previous if is_old else audit) / "mechanism/preflight/workers" / (jid + ".json")
+            check(old[jid]["status"] == "verified" and row["worker_sha256"] == old[jid]["worker_sha256"], "Unsealed prior row " + jid)
+        path = (commits[row["worker_run_commit"]] if is_old else audit) / "mechanism/preflight/workers" / (jid + ".json")
         raw, case = base.verify_worker(session, api, job, row, path, is_old)
         result = base.attribute(raw, case, api)
         if job["case_id"] in targets:
@@ -116,8 +122,9 @@ def run(previous, audit, out):
     gaps_file.write_text(json.dumps(gaps, indent=1) + "\n", encoding="utf-8")
     examples_path.write_text(json.dumps(pairs, indent=2) + "\n", encoding="utf-8")
     manifest = dict(profile="formal88_v2_96_ext", models=list(MODELS), jobs=len(records), gaps=len(gaps),
-                    segment1_commit=seal["source_commit"], segment1_rows=len(prior), segment2_rows=len(current),
-                    inputs=before, locks=pin, script_sha256=digest(Path(__file__)), base_script_sha256=digest(Path(base.__file__)),
+                    segment1_commit=seal["source_commit"], segment1_rows=seal["counts"]["verified"] - (seal.get("intermediate") or {}).get("settled", 0),
+                    intermediate_commit=seal.get("intermediate", {}).get("commit"), intermediate_rows=seal.get("intermediate", {}).get("settled", 0),
+                    segment2_rows=len(current), inputs=before, locks=pin, script_sha256=digest(Path(__file__)), base_script_sha256=digest(Path(base.__file__)),
                     evidence_sha256=digest(evidence_file), gaps_sha256=digest(gaps_file), case_studies_sha256=digest(examples_path))
     (out / "verified.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(dict(jobs=len(records), gaps=len(gaps), case_study_pairs=len(pairs))))
@@ -126,7 +133,8 @@ def run(previous, audit, out):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--previous", type=Path, required=True, help="the frozen Segment-1 ext audit root")
+    parser.add_argument("--intermediate", type=Path, help="the frozen intermediate Segment-2 ext root (rows collected at an earlier Segment-2 seal)")
     parser.add_argument("--audit", type=Path, required=True, help="the Segment-2 ext audit root")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
-    run(args.previous.resolve(), args.audit.resolve(), args.out.resolve())
+    run(args.previous.resolve(), args.audit.resolve(), args.out.resolve(), args.intermediate.resolve() if args.intermediate else None)
