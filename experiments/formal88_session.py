@@ -12,6 +12,9 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import threading
+import time
+from datetime import datetime, timezone
 from unittest.mock import patch
 
 import dataset_cases as dc
@@ -202,6 +205,134 @@ def credentials(line, models, default_url):
                         **({"drop": tuple(c["drop"])} if c.get("drop") else {})) for m, c in per_model.items()}
     require(line and default_url, "Missing API key on stdin or OPENAI_BASE_URL")
     return {m: dict(key=line, url=default_url, model=m, body={}) for m in models}
+
+
+# Failed-attempt scheduling of the live parent (ext recovery layer). Methods, prompts, scorers, locks and gates are
+# untouched; only the decision to re-issue a job whose attempt failed technically lives here.
+RETRY_CAP = 5                          # extra attempts per job, counted across container restarts
+BACKOFF_S = (30, 60, 120, 180, 300)    # wait before retry n; a server Retry-After named in the error text wins
+COMBO_STRIKES = 3                      # consecutive failed distinct jobs of one (model, method, fault) pause that system
+WAIT_MIN = (30, 60, 120)               # nothing executable while jobs remain: wait, then one recovery round per stage
+
+
+def failure_class(raw):
+    """transient: network / 429 / 5xx. rejected: the endpoint refused the request (400 Request blocked., 401, 404).
+    unknown: anything else, or a receipt that cannot prove the attempt was inert (no tool step, state unchanged, no
+    final answer). Only inert attempts are ever re-issued."""
+    if not isinstance(raw, dict):
+        return "unknown", "no worker receipt"
+    error, detail = str(raw.get("error") or ""), str(raw.get("error_detail") or "")
+    if not (error and raw.get("n_tool_steps") == 0 and raw.get("steps") == [] and raw.get("canonical_state_unchanged") is True
+            and raw.get("partial_progress") is False and not raw.get("final_present") and not raw.get("answer")):
+        return "unknown", error or "receipt is not inert"
+    code = re.search(r"Error code: (\d{3})", detail)
+    if error in {"APIConnectionError", "APITimeoutError", "RateLimitError", "InternalServerError",
+                 "ServiceUnavailableError", "APIStatusError"} or (code and (code.group(1) == "429" or code.group(1).startswith("5"))):
+        return "transient", error
+    if error in {"BadRequestError", "AuthenticationError", "PermissionDeniedError", "NotFoundError",
+                 "UnprocessableEntityError", "ConflictError"} or code:
+        return "rejected", error
+    return "unknown", error
+
+
+def backoff_seconds(raw, retry):
+    m = re.search(r"(?:retry[- ]after|try again in)\D{0,10}(\d+(?:\.\d+)?)", str((raw or {}).get("error_detail") or ""), re.I)
+    return min(float(m.group(1)), 1800.0) if m else BACKOFF_S[min(retry, len(BACKOFF_S)) - 1]
+
+
+class Schedule:
+    """Persistent scheduling state of a run directory: per-job failure ledger (retry_counts.json), per-system pauses
+    (combo_pause.json) and the wait plan (wait_state.json). Counters survive container restarts."""
+
+    def __init__(self, out):
+        self.out, self.lock = out, threading.Lock()
+        self.ledger = load(out / "retry_counts.json") if (out / "retry_counts.json").exists() else {}
+        self.combos = load(out / "combo_pause.json") if (out / "combo_pause.json").exists() else {}
+        self.wait = load(out / "wait_state.json") if (out / "wait_state.json").exists() else dict(stage=0, until=None)
+        self.wave_failures = self.wave_verified = self.wave_unknown = 0
+
+    def count(self, jid):
+        return self.ledger.get(jid, {}).get("count", 0)
+
+    def recovery_open(self, now):
+        return self.wait["until"] is not None and now >= self.wait["until"]
+
+    def admissible(self, job, now):
+        """Never: a paused system, an unverifiable attempt, an exhausted job. Deferred rejections only inside a
+        recovery window; transient failures with retries left at once."""
+        with self.lock:
+            prefix = f"{job['model']}|{job['method']}|"
+            if any(now < c["paused_until"] for k, c in self.combos.items() if k.startswith(prefix)):
+                return False
+            e = self.ledger.get(job["job_id"])
+            if e is None:
+                return True
+            if e["class"] == "unknown" or e["count"] > RETRY_CAP:
+                return False
+            return e["class"] == "transient" or self.recovery_open(now)
+
+    def record(self, job, cls, detail, attempt_dir):
+        with self.lock:
+            e = self.ledger.setdefault(job["job_id"], dict(count=0, **{"class": cls}, attempts=[]))
+            e["count"] += 1
+            e["class"] = cls
+            e["attempts"].append(dict(n=e["count"], **{"class": cls}, detail=detail, at=datetime.now(timezone.utc).isoformat(),
+                                      attempt_dir=attempt_dir))
+            self.wave_failures += 1
+            self.wave_unknown += cls == "unknown"
+            return e["count"]
+
+    def strike(self, job, cls, now):
+        with self.lock:
+            if cls == "unknown":
+                return
+            c = self.combos.setdefault(f"{job['model']}|{job['method']}|{cls}", dict(chain=[], strikes=0, paused_until=0))
+            if job["job_id"] not in c["chain"]:
+                c["chain"].append(job["job_id"])
+            if len(c["chain"]) >= COMBO_STRIKES:
+                c["strikes"] += 1
+                c["chain"] = []
+                c["paused_until"] = now + WAIT_MIN[min(c["strikes"], len(WAIT_MIN)) - 1] * 60
+
+    def healthy(self, job):
+        with self.lock:
+            self.wave_verified += 1
+            for k, c in self.combos.items():
+                if k.startswith(f"{job['model']}|{job['method']}|"):
+                    c["chain"], c["strikes"], c["paused_until"] = [], 0, 0
+
+    def halted(self):
+        return self.wave_unknown >= 3
+
+    def stop_reason(self):
+        """Three unverifiable attempts, or six failures without one verified row: stop submitting in this wave."""
+        return "unknown" if self.halted() else "outage" if self.wave_failures >= 6 and not self.wave_verified else None
+
+    def blocked(self, now, after_wave):
+        """Nothing executable while unsettled jobs remain. 3: the wait plan (30 / 60 / 120 min) is armed or running;
+        the launcher sleeps until `until` and the next wave is the recovery round. 4: nothing left to try automatically."""
+        with self.lock:
+            if after_wave:
+                stage = self.wait["stage"] + 1
+                if stage > len(WAIT_MIN):
+                    return 4
+                self.wait = dict(stage=stage, until=now + WAIT_MIN[stage - 1] * 60)
+                return 3
+            if self.recovery_open(now):
+                return 4
+            if self.wait["until"] is None:
+                self.wait = dict(stage=1, until=now + WAIT_MIN[0] * 60)
+            return 3
+
+    def reset(self):
+        with self.lock:
+            self.wait = dict(stage=0, until=None)
+
+    def save(self):
+        with self.lock:
+            fo.dump(self.out / "retry_counts.json", self.ledger)
+            fo.dump(self.out / "combo_pause.json", self.combos)
+            fo.dump(self.out / "wait_state.json", self.wait)
 
 
 class Session:
@@ -499,33 +630,87 @@ class Session:
             for row in rows:
                 stream.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
 
+    def settle_failure(self, job, plan, status, raw):
+        """Archive one failed attempt under interrupted_attempts/<job>/attempt_NN/ and ledger it. Returns (class, count)."""
+        jid = job["job_id"]
+        cls, detail = failure_class(raw)
+        root = self.out / "interrupted_attempts" / jid
+        n = len(list(root.glob("attempt_*"))) + 1 if root.exists() else 1
+        dest = root / f"attempt_{n:02d}"
+        dest.mkdir(parents=True)
+        worker = self.out / "workers" / (jid + ".json")
+        for src, name in ((self.out / "failed_attempts" / f"{jid}.json", "failed_attempt.json"), (worker, "worker_receipt.json"),
+                          (self.out / "claims" / jid, "claim"), (self.out / "claims" / (jid + ".started"), "claim.started"),
+                          (Path(str(worker) + ".usage.jsonl"), "usage.jsonl")):
+            if src.exists():
+                src.rename(dest / name)
+        count = plan.record(job, cls, f"{status or 'exit_0'}: {detail}", dest.relative_to(self.out).as_posix())
+        plan.strike(job, cls, time.time())
+        if cls == "transient" and count <= RETRY_CAP:
+            action = "retry inside this wave after backoff"
+        elif cls == "unknown":
+            action = "deferred for inspection; never re-issued automatically"
+        elif count <= RETRY_CAP:
+            action = "deferred; one more attempt in a later recovery round"
+        else:
+            action = "deferred; retry cap reached"
+        sig = {k: raw.get(k) for k in ("error", "error_detail", "n_tool_steps", "canonical_state_unchanged",
+                                       "final_present", "answer_length", "elapsed_s")} if isinstance(raw, dict) else None
+        (dest / "INTERRUPTION.md").write_text(
+            f"# Technical interruption {n}: {jid} — {cls} (archived {datetime.now(timezone.utc).isoformat()})\n\n"
+            f"- status {status or 'exit_0'}; scheduler failure count {count} (cap {RETRY_CAP} retries per job); action: {action}.\n"
+            f"- receipt: {json.dumps(sig, ensure_ascii=False, default=str)}\n"
+            f"- class {cls}: {detail}. Archived attempts are never counted as outcomes.\n", encoding="utf-8")
+        return cls, count
+
     def live(self, limit):
+        """Returns 0 (wave done), 3 (nothing executable while jobs remain: wait plan armed, see wait_state.json) or
+        4 (every remaining job is exhausted or deferred for inspection, or the wave halted on technical anomalies)."""
         self.verify_preflight()
         done = self.existing()
         queue = pending_jobs(self.jobs, done)
-        # Never reissue an interrupted API request. A completed orphan is replayed before any new work.
+        plan = Schedule(self.out)
+        recovered = False
+        # Never reissue an interrupted API request. A completed orphan is replayed before any new work; a failed or
+        # unverifiable attempt is classified from its receipt, archived and either retried under the cap or deferred.
         for job in queue[:]:
             jid = job["job_id"]
             path = self.out / "workers" / (jid + ".json")
-            require(not (self.out / "failed_attempts" / f"{jid}.json").exists(),
-                    f"Failed attempt {jid}, inspect before recovery")
+            failed = self.out / "failed_attempts" / f"{jid}.json"
+            claim, usage = self.out / "claims" / jid, Path(str(path) + ".usage.jsonl")
             if path.exists():
-                row = self.outcome(job, load(path), path)
-                require(row["valid"], f"Invalid orphan {jid}, inspect worker")
-                append(self.results, row)
-                queue.remove(job)
-            else:
-                require(not (self.out / "claims" / jid).exists() and not Path(str(path) + ".usage.jsonl").exists(),
-                        f"Unresolved attempt {jid}, inspect without resampling")
-        if self.results.exists() and len(queue) + len(done) != len(self.jobs):
+                raw = load(path)
+                if not raw.get("error") and not raw.get("partial_progress") and not failed.exists():
+                    row = self.outcome(job, raw, path)
+                    require(row["valid"], f"Invalid orphan {jid}, inspect worker")
+                    append(self.results, row)
+                    queue.remove(job)
+                    recovered = True
+                    print(f"recovered {jid}", flush=True)
+                    continue
+            elif not (failed.exists() or claim.exists() or usage.exists()):
+                continue
+            cls, count = self.settle_failure(job, plan, load(failed).get("failure") if failed.exists() else None,
+                                             raw if path.exists() else None)
+            print(f"{cls} attempt archived for {jid} (failure {count})", flush=True)
+        plan.save()
+        if recovered:
             print("Recovered completed workers. Recheck the checkpoint before issuing any new requests.")
-            return
+            return 0
         if self.results.exists():
             from formal88_supervised_run import evaluate_gates
             gate = evaluate_gates(self.results, scorer_v2=self.v2_profile)
             require(gate["passed"], f"Pending checkpoint: {gate['stop_reasons']}")
         if not queue:
-            return
+            return 0
+        now = time.time()
+        executable = [j for j in queue if plan.admissible(j, now)]
+        if not executable:
+            code = plan.blocked(now, after_wave=False)
+            plan.save()
+            print(f"Nothing executable while {len(queue)} jobs remain: " + ("wait plan armed, see wait_state.json" if code == 3
+                  else "every remaining job is exhausted or deferred for inspection"), flush=True)
+            return code
         require(0 < limit <= 60, "One invocation may issue 1 to 60 new jobs")
         creds = credentials(sys.stdin.readline().strip(), {j["model"] for j in self.jobs.values()}, os.environ.get("OPENAI_BASE_URL"))
         (self.out / "claims").mkdir(exist_ok=True)
@@ -533,41 +718,79 @@ class Session:
         # Worker processes have independent module globals. Only this parent appends outcomes.
         def launch(job):
             jid = job["job_id"]
-            with (self.out / "claims" / jid).open("x", encoding="utf-8") as stream:
-                json.dump(self.stamps(job), stream)
-            cmd = [sys.executable, "-B", self.runner.__file__, "--worker-job", jid,
-                   "--out-dir", str(self.out), "--run-commit", self.identity["worker_run_commit"]]
-            if self.plus:
-                cmd.extend(["--data-dir", str(self.data), "--jobs-file", self.jobs_file])
-            c = creds[job["model"]]
-            env = dict(os.environ, OPENAI_API_KEY=c["key"], OPENAI_BASE_URL=c["url"], OPENAI_MODEL_ID=c["model"])
-            env.pop("OPENAI_ENDPOINT_BODY", None)
-            env.pop("OPENAI_ENDPOINT_DROP", None)
-            if c["body"]:
-                env["OPENAI_ENDPOINT_BODY"] = json.dumps(c["body"], sort_keys=True)
-            if c.get("drop"):
-                env["OPENAI_ENDPOINT_DROP"] = ",".join(c["drop"])
-            try:
-                proc = subprocess.run(cmd, stdin=subprocess.DEVNULL, env=env,
-                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=1200)
-                status = f"exit_{proc.returncode}" if proc.returncode else None
-            except (subprocess.TimeoutExpired, OSError) as exc:
-                status = type(exc).__name__
-            if status:
-                fo.dump(self.out / "failed_attempts" / f"{jid}.json", dict(**self.stamps(job), failure=status))
-                raise RuntimeError(f"Worker failed for {jid}, preserved claim and any partial result")
-            return self.out / "workers" / (jid + ".json")
+            while True:
+                with (self.out / "claims" / jid).open("x", encoding="utf-8") as stream:
+                    json.dump(self.stamps(job), stream)
+                cmd = [sys.executable, "-B", self.runner.__file__, "--worker-job", jid,
+                       "--out-dir", str(self.out), "--run-commit", self.identity["worker_run_commit"]]
+                if self.plus:
+                    cmd.extend(["--data-dir", str(self.data), "--jobs-file", self.jobs_file])
+                c = creds[job["model"]]
+                env = dict(os.environ, OPENAI_API_KEY=c["key"], OPENAI_BASE_URL=c["url"], OPENAI_MODEL_ID=c["model"])
+                env.pop("OPENAI_ENDPOINT_BODY", None)
+                env.pop("OPENAI_ENDPOINT_DROP", None)
+                if c["body"]:
+                    env["OPENAI_ENDPOINT_BODY"] = json.dumps(c["body"], sort_keys=True)
+                if c.get("drop"):
+                    env["OPENAI_ENDPOINT_DROP"] = ",".join(c["drop"])
+                try:
+                    proc = subprocess.run(cmd, stdin=subprocess.DEVNULL, env=env,
+                                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=1200)
+                    status = f"exit_{proc.returncode}" if proc.returncode else None
+                except (subprocess.TimeoutExpired, OSError) as exc:
+                    status = type(exc).__name__
+                path = self.out / "workers" / (jid + ".json")
+                if status:
+                    fo.dump(self.out / "failed_attempts" / f"{jid}.json", dict(**self.stamps(job), failure=status))
+                raw = load(path) if path.exists() else None
+                if not status and raw is not None and not raw.get("error") and not raw.get("partial_progress"):
+                    return path
+                cls, count = self.settle_failure(job, plan, status, raw)
+                if cls == "transient" and count <= RETRY_CAP:
+                    wait = backoff_seconds(raw, count)
+                    print(f"transient failure for {jid} ({count}/{RETRY_CAP}), retrying in {wait:.0f}s", flush=True)
+                    time.sleep(wait)
+                    continue
+                print(f"deferred {jid}: {cls} (failure {count})", flush=True)
+                return None
 
-        wave = queue[:limit]
+        wave = executable[:limit]
+        verified = set()
         with ThreadPoolExecutor(max_workers=2) as pool:
             for i in range(0, len(wave), 2):
-                pending = [(j, pool.submit(launch, j)) for j in wave[i:i + 2]]
+                reason = plan.stop_reason()
+                if reason:
+                    print(f"Wave halted ({reason}); {len(wave) - i} jobs of this wave stay unissued", flush=True)
+                    break
+                pending = [(j, pool.submit(launch, j)) for j in wave[i:i + 2] if plan.admissible(j, time.time())]
+                if not pending:
+                    continue
                 for job, future in pending:
                     path = future.result()
+                    if path is None:
+                        continue
                     row = self.outcome(job, load(path), path)
                     append(self.results, row)
                     require(row["valid"], f"Incomplete worker {job['job_id']}")
+                    plan.healthy(job)
+                    verified.add(job["job_id"])
                     print(f"verified {job['job_id']}", flush=True)
+                plan.save()
+        remaining = [j for j in queue if j["job_id"] not in verified]
+        if plan.halted():
+            plan.save()
+            print(f"Halted: {plan.wave_unknown} attempts without an inert receipt this wave; inspect interrupted_attempts/ "
+                  f"(class unknown) before any recovery", flush=True)
+            return 4
+        if verified:
+            plan.reset()
+        if remaining and (not verified or not [j for j in remaining if plan.admissible(j, time.time())]):
+            code = plan.blocked(time.time(), after_wave=True)
+            plan.save()
+            print(f"{len(remaining)} jobs remain, none executable now: " + ("wait plan armed, see wait_state.json" if code == 3
+                  else "wait plan exhausted"), flush=True)
+            return code
+        return 0
 
     def child(self, jid):
         job = self.jobs[jid]
@@ -615,6 +838,7 @@ def entrypoint(runner, expansion):
         session.child(args.worker_job)
         return 0
     import fcntl  # The experiment runs in the Linux Docker image, including on Windows hosts.
+    code = 0
     with (args.out_dir / ".session.lock").open("a") as guard:
         fcntl.flock(guard.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         if getattr(args, "smoke", False):
@@ -624,5 +848,5 @@ def entrypoint(runner, expansion):
         elif args.rescore:
             session.rescore(args.dest or (args.out_dir / "outcomes_rescored.jsonl"))
         else:
-            session.live(args.limit)
-    return 0
+            code = session.live(args.limit) or 0   # 3 = wait plan armed, 4 = nothing left to try (see Schedule)
+    return code

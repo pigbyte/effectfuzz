@@ -61,14 +61,21 @@ class TestSession(unittest.TestCase):
         with self.assertRaises(ValueError):
             session.Session(ex, True, self.data, self.out, session.MAIN, COMMIT)
 
-    def test_unresolved_attempt_is_not_reissued(self):
+    def test_unresolved_attempt_is_deferred_and_never_reissued(self):
         job = next(iter(self.plan.jobs.values()))
+        self.plan.jobs = {job["job_id"]: job}
         (self.out / "claims").mkdir()
         (self.out / "claims" / job["job_id"]).write_text("{}")
         with patch.object(self.plan, "verify_preflight"), patch.object(session.subprocess, "run") as runner:
-            with self.assertRaisesRegex(ValueError, "Unresolved attempt"):
-                self.plan.live(1)
+            self.assertEqual(self.plan.live(1), 3)   # archived as unknown (no receipt), wait plan armed, nothing re-issued
+            self.assertEqual(self.plan.live(1), 3)   # still waiting
+            session.fo.dump(self.out / "wait_state.json", dict(stage=1, until=0))
+            self.assertEqual(self.plan.live(1), 4)   # recovery window open: an unknown attempt is never re-admitted
             runner.assert_not_called()
+        self.assertTrue((self.out / "interrupted_attempts" / job["job_id"] / "attempt_01" / "claim").exists())
+        entry = session.load(self.out / "retry_counts.json")[job["job_id"]]
+        self.assertEqual((entry["count"], entry["class"]), (1, "unknown"))
+        self.assertFalse(self.plan.results.exists())
 
     def test_camel_receipt_is_not_a_suite_read_or_a_model_reexecution(self):
         from pydantic import BaseModel

@@ -261,6 +261,8 @@ def main() -> int:
         if plus:
             cmd.extend(["--data-dir", str(data), "--jobs-file", args.jobs_file or MAIN])
         proc = subprocess.run(cmd, input=api_key + "\n", text=True)
+        if proc.returncode in (3, 4):
+            return proc.returncode   # wait plan armed / nothing left to try: no new rows by design (formal88_session.Schedule)
         if proc.returncode:
             return proc.returncode
         if len(session.existing()) <= len(done):

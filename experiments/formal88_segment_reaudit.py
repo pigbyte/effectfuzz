@@ -108,7 +108,11 @@ def main():
     outcomes = {r["job_id"]: r for r in rows(pf / "outcomes.jsonl")} if (pf / "outcomes.jsonl").exists() else {}
     outcomes_sha = sha(pf / "outcomes.jsonl") if (pf / "outcomes.jsonl").exists() else hashlib.sha256(b"").hexdigest()
     original_rows = rows(pf / "outcomes.jsonl")
-    require([r["job_id"] for r in original_rows] == [j["job_id"] for j in jobs[:len(original_rows)]], "Earlier outcomes are not a manifest prefix")
+    # Jobs an earlier segment did not finish (deferred under its scheduling policy) may sit between settled ones.
+    order = {j["job_id"]: i for i, j in enumerate(jobs)}
+    require(all(r["job_id"] in order for r in original_rows), "Earlier outcome outside the manifest")
+    positions = [order[r["job_id"]] for r in original_rows]
+    require(all(a < b for a, b in zip(positions, positions[1:])), "Earlier outcomes are not distinct manifest jobs in order")
 
     review, reaudited, excluded, counts = [], [], [], {}
     for job in jobs:
