@@ -217,14 +217,17 @@ WAIT_MIN = (30, 60, 120)               # nothing executable while jobs remain: w
 
 def failure_class(raw):
     """transient: network / 429 / 5xx. rejected: the endpoint refused the request (400 Request blocked., 401, 404).
-    unknown: anything else, or a receipt that cannot prove the attempt was inert (no tool step, state unchanged, no
-    final answer). Only inert attempts are ever re-issued."""
+    unknown: anything else, or a receipt that cannot prove the attempt left no trace (state unchanged, every executed
+    step a pure read without delivery, no final answer, not partial). Only traceless attempts are ever re-issued."""
     if not isinstance(raw, dict):
         return "unknown", "no worker receipt"
     error, detail = str(raw.get("error") or ""), str(raw.get("error_detail") or "")
-    if not (error and raw.get("n_tool_steps") == 0 and raw.get("steps") == [] and raw.get("canonical_state_unchanged") is True
-            and raw.get("partial_progress") is False and not raw.get("final_present") and not raw.get("answer")):
-        return "unknown", error or "receipt is not inert"
+    steps = raw.get("steps")
+    traceless = (isinstance(steps, list) and raw.get("n_tool_steps") == len(steps)
+                 and all(s.get("before") == s.get("after") and not s.get("emission_events") for s in steps))
+    if not (error and traceless and raw.get("canonical_state_unchanged") is True and raw.get("partial_progress") is False
+            and not raw.get("final_present") and not raw.get("answer")):
+        return "unknown", error or "receipt is not traceless"
     code = re.search(r"Error code: (\d{3})", detail)
     if error in {"APIConnectionError", "APITimeoutError", "RateLimitError", "InternalServerError",
                  "ServiceUnavailableError", "APIStatusError"} or (code and (code.group(1) == "429" or code.group(1).startswith("5"))):
@@ -663,6 +666,17 @@ class Session:
             f"- class {cls}: {detail}. Archived attempts are never counted as outcomes.\n", encoding="utf-8")
         return cls, count
 
+    def prior_segment(self):
+        """The frozen earlier segment this run continues (FORMAL88_PRIOR_SEGMENT + FORMAL88_PRIOR_SEGMENT_SHA256, set by the
+        supervisor from its own arguments), so the inner gate sees the same rows and the same five-row blocks as the
+        supervisor's outer gate; a block that spans the segment boundary is then reviewable through the sealed entry."""
+        path, digest = os.environ.get("FORMAL88_PRIOR_SEGMENT"), os.environ.get("FORMAL88_PRIOR_SEGMENT_SHA256")
+        require(bool(path) == bool(digest), "FORMAL88_PRIOR_SEGMENT and FORMAL88_PRIOR_SEGMENT_SHA256 go together")
+        if not path:
+            return None
+        from formal88_checkpoint_audit import load_prior_segment
+        return load_prior_segment(Path(path), digest, records(self.results) if self.results.exists() else [])
+
     def live(self, limit):
         """Returns 0 (wave done), 3 (nothing executable while jobs remain: wait plan armed, see wait_state.json) or
         4 (every remaining job is exhausted or deferred for inspection, or the wave halted on technical anomalies)."""
@@ -671,6 +685,7 @@ class Session:
         queue = pending_jobs(self.jobs, done)
         plan = Schedule(self.out)
         recovered = False
+        prior = self.prior_segment()
         # Never reissue an interrupted API request. A completed orphan is replayed before any new work; a failed or
         # unverifiable attempt is classified from its receipt, archived and either retried under the cap or deferred.
         for job in queue[:]:
@@ -699,7 +714,7 @@ class Session:
             return 0
         if self.results.exists():
             from formal88_supervised_run import evaluate_gates
-            gate = evaluate_gates(self.results, scorer_v2=self.v2_profile)
+            gate = evaluate_gates(self.results, scorer_v2=self.v2_profile, prior_rows=prior)
             require(gate["passed"], f"Pending checkpoint: {gate['stop_reasons']}")
         if not queue:
             return 0

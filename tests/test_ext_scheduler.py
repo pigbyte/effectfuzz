@@ -99,11 +99,40 @@ class SchedulerTest(unittest.TestCase):
                          ("transient", "APIConnectionError"))
         self.assertEqual(session.failure_class(dict(INERT, error="InternalServerError", error_detail="Error code: 503 - x")),
                          ("transient", "InternalServerError"))
-        self.assertEqual(session.failure_class(dict(INERT, error="APITimeoutError", n_tool_steps=1, steps=[{}]))[0], "unknown")
+        read = dict(blocked, n_tool_steps=1, steps=[dict(tool="search_calendar_events", before="a", after="a", emission_events=[])])
+        self.assertEqual(session.failure_class(read), ("rejected", "BadRequestError"))            # a pure read leaves no trace
+        self.assertEqual(session.failure_class(dict(read, steps=[dict(tool="x", before="a", after="b", emission_events=[])]))[0], "unknown")
+        self.assertEqual(session.failure_class(dict(read, steps=[dict(tool="x", before="a", after="a", emission_events=[{"to": "b"}])]))[0], "unknown")
+        self.assertEqual(session.failure_class(dict(read, n_tool_steps=2))[0], "unknown")
+        self.assertEqual(session.failure_class(dict(INERT, error="APITimeoutError", steps=[{}], canonical_state_unchanged=False))[0], "unknown")
         self.assertEqual(session.failure_class(dict(blocked, canonical_state_unchanged=False))[0], "unknown")
         self.assertEqual(session.failure_class(None), ("unknown", "no worker receipt"))
         self.assertEqual(session.backoff_seconds(blocked, 3), session.BACKOFF_S[2])
         self.assertEqual(session.backoff_seconds(dict(blocked, error_detail="Rate limit; try again in 45s"), 1), 45.0)
+
+    def test_inner_gate_continues_the_prior_segment(self):
+        prior_path = self.out / "prior.jsonl"
+        prior = [dict(job_id=f"old{i}", valid=True) for i in range(3)]
+        prior_path.write_text("".join(json.dumps(r) + "\n" for r in prior))
+        plan = stub(self.out, [job("A")])
+        plan.results.write_text(json.dumps(dict(job_id="A", valid=True)) + "\n")
+        seen = {}
+        def gate(path, scorer_v2=False, prior_rows=None):
+            seen.update(scorer_v2=scorer_v2, prior=prior_rows)
+            return dict(passed=True, stop_reasons=[])
+        with patch.dict("os.environ", {"FORMAL88_PRIOR_SEGMENT": str(prior_path),
+                                       "FORMAL88_PRIOR_SEGMENT_SHA256": session.recovery.sha_file(prior_path)}), \
+                patch.object(supervised, "evaluate_gates", gate):
+            self.assertEqual(plan.live(1), 0)
+        self.assertEqual((seen["scorer_v2"], [r["job_id"] for r in seen["prior"]]), (False, ["old0", "old1", "old2"]))
+        with patch.dict("os.environ", {"FORMAL88_PRIOR_SEGMENT": str(prior_path)}):
+            with self.assertRaisesRegex(ValueError, "go together"):
+                plan.live(1)
+        overlap = self.out / "overlap.jsonl"
+        overlap.write_text(json.dumps(dict(job_id="A", valid=True)) + "\n")
+        with patch.dict("os.environ", {"FORMAL88_PRIOR_SEGMENT": str(overlap), "FORMAL88_PRIOR_SEGMENT_SHA256": session.recovery.sha_file(overlap)}):
+            with self.assertRaisesRegex(ValueError, "overlaps"):
+                plan.live(1)
 
     def test_verified_job_is_never_reissued(self):
         plan = stub(self.out, [job("A")])
