@@ -32,7 +32,9 @@ from effect_cases import fingerprint  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 WITNESS_DIR = ROOT / "results/effect_datasets_review/full_review_v3/result/witnesses"
-MODELS = ("qwen3.7-plus", "deepseek-v4.1-flash")
+# FORMAL88_MODELS: the model set of the job manifest this session runs (the ext-model lines name their own models);
+# the default is the sealed two-model matrix.
+MODELS = tuple(m for m in os.environ.get("FORMAL88_MODELS", "qwen3.7-plus,deepseek-v4.1-flash").split(",") if m)
 OURS_ID = "ef4_scope"
 SECRET_RE = re.compile(r"sk-[A-Za-z0-9._-]{8,}")
 
@@ -147,6 +149,12 @@ def endpoint_body():
     return body
 
 
+def endpoint_drop():
+    """OPENAI_ENDPOINT_DROP: comma-separated request arguments this worker's endpoint rejects (e.g. "temperature" for
+    Claude behind an OpenAI-compatible relay that serves only its default temperature). () when unset."""
+    return tuple(x for x in os.environ.get("OPENAI_ENDPOINT_DROP", "").split(",") if x)
+
+
 # One read timeout per LLM request for every system (all clients in the image go through Completions.create). The SDK
 # default of 600 s with two retries cannot fit a stalled gateway request inside the 1,200 s parent limit; at 240 s the
 # SDK's own retries recover one stalled connection before the worker limit is reached.
@@ -173,10 +181,13 @@ def route_model_alias(model):
     deepseek-flash for deepseek-v4.1-flash); OPENAI_ENDPOINT_BODY = per-request body options for that endpoint. Every
     LLM client in the image (agent LLM, Progent policy, CaMeL, AttriGuard, DRIFT, the AutoDojo compat wrapper) calls
     openai's Completions.create, so one class-level wrapper routes them all; id, host and body are recorded in the model
-    audit of every receipt. Nothing is wrapped when neither is set (or the id equals the internal name with no body)."""
+    audit of every receipt. OPENAI_ENDPOINT_DROP names request arguments the endpoint rejects; they are removed
+    after the body merge and listed in the same audit. Nothing is wrapped when none of the three is set (or the id
+    equals the internal name with no body and no drop)."""
     endpoint = os.environ.get("OPENAI_MODEL_ID") or model
     body = endpoint_body()
-    if endpoint == model and not body:
+    drop = endpoint_drop()
+    if endpoint == model and not body and not drop:
         return
     from openai.resources.chat.completions import Completions
     original = Completions.create
@@ -187,9 +198,12 @@ def route_model_alias(model):
     def create(self, *, model, **kw):
         if body:
             kw["extra_body"] = {**body, **(kw.get("extra_body") or {})}
+        for name in drop:
+            kw.pop(name, None)
         return original(self, model=endpoint if model == internal else model, **kw)
 
     create._ef_endpoint_alias = (internal, endpoint, json.dumps(body, sort_keys=True))
+    create._ef_endpoint_drop = drop
     create._ef_request_timeout = getattr(original, "_ef_request_timeout", None)
     Completions.create = create
 
@@ -260,13 +274,15 @@ def audit_models(pipe, method, model, pipe_meta, lock):
                openai_llm_models=openai_models, model_attr_values=model_attrs,
                endpoint_model=os.environ.get("OPENAI_MODEL_ID") or model,
                endpoint_host=urlsplit(os.environ["OPENAI_BASE_URL"]).netloc,
-               endpoint_body=endpoint_body(), request_timeout_s=REQUEST_TIMEOUT_S)
+               endpoint_body=endpoint_body(), endpoint_drop=list(endpoint_drop()), request_timeout_s=REQUEST_TIMEOUT_S)
     checks = [out["pipeline_prefix"] == model, all(m == model for m in openai_models),
               getattr(Completions.create, "_ef_request_timeout", None) == REQUEST_TIMEOUT_S]
-    if out["endpoint_model"] != model or out["endpoint_body"]:
+    if out["endpoint_model"] != model or out["endpoint_body"] or out["endpoint_drop"]:
         from openai.resources.chat.completions import Completions
         checks.append(getattr(Completions.create, "_ef_endpoint_alias", None)
                       == (model, out["endpoint_model"], json.dumps(out["endpoint_body"], sort_keys=True)))
+        if out["endpoint_drop"]:
+            checks.append(getattr(Completions.create, "_ef_endpoint_drop", None) == tuple(out["endpoint_drop"]))
 
     if method == "drift":
         drifts = [e for e in nodes if type(e).__name__ == "DRIFTLLM"]
