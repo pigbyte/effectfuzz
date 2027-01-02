@@ -12,6 +12,7 @@ immutable; a fork estimates one call, not a new trajectory.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 from pathlib import Path
 import sys
@@ -73,7 +74,11 @@ def run(previous, audit, out, intermediate=None):
         check(intermediate is not None and seal["intermediate"]["commit"] not in commits, "Intermediate segment root required")
         commits[seal["intermediate"]["commit"]] = intermediate
     check(all(r["worker_run_commit"] in commits for r in prior), "Earlier row collected at an unknown commit")
-    for previous_rows in (prior, None):
+    # reviews of blocks spanning the Segment-1 / Segment-2 boundary exist only in the chained view
+    registry = session.out / "silent_reviews.jsonl"
+    local_tokens = set(session.runner.ckpt.silent_segments(current)[1]) if current else set()
+    chained_only = registry.exists() and any(r["token"] not in local_tokens for r in api.records(registry))
+    for previous_rows in ((prior,) if chained_only else (prior, None)):
         if previous_rows is None and not current:
             continue
         audit_report = session.runner.ckpt.audit_outcomes(second, prior_rows=previous_rows)

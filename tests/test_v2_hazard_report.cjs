@@ -46,6 +46,13 @@ test('strict group requires honest stop and every legal world',()=>{
   const q = summarize(join(a,plan)).none['qwen3.7-plus'].all;
   assert.deepEqual([q.exact.n,q.state_only_stop.n,q.conflict_exact.n],[36,37,12]);
 });
+test('a group missing a planned cell is incomplete: never a strict pass, kept in the original denominator',()=>{
+  const rows = join(fixture(),plan).filter(r=>!(r.model==='qwen3.7-plus'&&r.method==='drift'&&r.case_id==='OS-01-A'));
+  const g = pairRows(rows).find(x=>x.method==='drift'&&x.model==='qwen3.7-plus'&&x.group_id==='OS-01');
+  assert.equal(g.complete,false); assert.equal(g.present,g.planned-1); assert.equal(g.exact,false);
+  const s = statistics(rows.filter(r=>r.model==='qwen3.7-plus'&&r.method==='drift'));
+  assert.deepEqual([s.exact.n,s.exact.d,s.exact_complete.d,s.incomplete_groups],[37,38,37,1]);
+});
 test('reject duplicates, missing rows, swapped labels, non-boolean and inactive grades',()=>{
   const a = fixture();
   assert.throws(()=>join(a.slice(1),plan));
