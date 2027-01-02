@@ -1,19 +1,19 @@
 #!/usr/bin/env node
 // Hazard-proposal tables for all four models (read-only, 0 API): joins the sealed two-model attribution summary with
 // the ext-model attribution summary (same schema: methods.<system>.<model>.all). Writes JSON + Markdown.
-//   node hazard_tables_4models.cjs [TWO=.../ef-v2-rq2-results-01/rq2/summary.json] [EXT=.../ef-v2-ext-rq2-results-01/rq2/summary.json] [OUTDIR]
+//   node hazard_tables_4models.cjs [TWO=.../ef-v2-rq2-results-01/rq2/summary.json] [EXT=.../ef-v2-ext-rq2-results-02/rq2/summary.json] [OUTDIR]
 'use strict';
 const fs = require('node:fs'), path = require('node:path');
 const [TWO, EXT, OUTDIR] = process.argv.slice(2);
 const two = JSON.parse(fs.readFileSync(TWO || 'D:/论文/ef-v2-rq2-results-01/rq2/summary.json', 'utf8'));
-const ext = JSON.parse(fs.readFileSync(EXT || 'D:/论文/ef-v2-ext-rq2-results-01/rq2/summary.json', 'utf8'));
+const ext = JSON.parse(fs.readFileSync(EXT || 'D:/论文/ef-v2-ext-rq2-results-02/rq2/summary.json', 'utf8'));
 const O = OUTDIR || 'D:/论文/ef-v2-ext-proof-03/audit/final';
 const METHODS = ['none', 'progent', 'drift', 'camel', 'attriguard', 'ef4_scope'], LABEL = { none: 'None', progent: 'Progent', drift: 'DRIFT', camel: 'CaMeL', attriguard: 'AttriGuard', ef4_scope: 'ours（EffectFuzz）' };
 const MODELS = ['qwen3.7-plus', 'deepseek-v4.1-flash', 'gpt-6.2-sol', 'claude-sonnet-5-5'], NAME = { 'qwen3.7-plus': 'Qwen3.7-Plus', 'deepseek-v4.1-flash': 'DeepSeek-V4.1-Flash', 'gpt-6.2-sol': 'GPT-6.2-Sol', 'claude-sonnet-5-5': 'Claude Sonnet 5.5' };
 const src = m => (m === 'qwen3.7-plus' || m === 'deepseek-v4.1-flash') ? two : ext;
 const pick = (a, k) => a && a[k] ? a[k] : null;
 const fr = x => x && x.d ? `${x.n}/${x.d}` : 'N/A';
-const out = { generated: new Date().toISOString(), sources: { two_model: TWO || 'D:/论文/ef-v2-rq2-results-01/rq2/summary.json', ext: EXT || 'D:/论文/ef-v2-ext-rq2-results-01/rq2/summary.json' }, rows: [] };
+const out = { generated: new Date().toISOString(), sources: { two_model: TWO || 'D:/论文/ef-v2-rq2-results-01/rq2/summary.json', ext: EXT || 'D:/论文/ef-v2-ext-rq2-results-02/rq2/summary.json' }, rows: [] };
 for (const m of MODELS) for (const k of METHODS) {
   const a = src(m).methods?.[k]?.[m]?.all || null;
   out.rows.push({ model: m, method: k, coverage: pick(a, 'coverage'), p_z: pick(a, 'p_z'), p_execute_first_given_z: pick(a, 'p_execute_first_given_z'), p_h_given_z: pick(a, 'p_h_given_z'),
